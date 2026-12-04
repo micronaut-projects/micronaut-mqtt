@@ -349,6 +349,7 @@ class MqttReloaderTest {
 
         @Override
         public void bindTo(MqttBindingContext<?> context, Locale value, Argument<Locale> argument) {
+            // the test only checks that a change of this binder restarts the subscriptions: it binds nothing
         }
 
         @Override

@@ -174,8 +174,26 @@ final class DevelopmentMqttReloader implements BeanPreDestroyEventListener<Abstr
             restartSubscriptions(true, List.of(), "a reload retired a classloader");
             return;
         }
-        boolean registries = false;
         List<String> listeners = new ArrayList<>();
+        boolean classesTouchRegistries = collectChangedClasses(change, listeners);
+        boolean definitionsTouchRegistries = collectChangedDefinitions(change, listeners);
+        boolean registries = classesTouchRegistries || definitionsTouchRegistries;
+        // a change that touches none of these needs nothing: a module that recreated a bean the subscriber advice
+        // received destroyed the advice with it, and the context created it again and subscribed again
+        if (registries || !listeners.isEmpty()) {
+            restartSubscriptions(registries, listeners, registries ? "a payload serializer, a binder or an MQTT publisher changed" : listeners + " changed");
+        }
+    }
+
+    /**
+     * Adds the changed classes that are subscribers, as the new classloader defines them.
+     *
+     * @param change The change
+     * @param listeners The subscriber classes, added to
+     * @return Whether a changed class is one the registries are built from, or an MQTT publisher
+     */
+    private static boolean collectChangedClasses(ClassChangeEvent change, List<String> listeners) {
+        boolean registries = false;
         for (ClassChange classChange : change.changes()) {
             String className = classChange.className();
             Class<?> type = load(className, change.newLoader());
@@ -186,7 +204,19 @@ final class DevelopmentMqttReloader implements BeanPreDestroyEventListener<Abstr
                 registries = true;
             }
         }
-        // what the beans were as the context was compiled: a change applied in place leaves the definitions as they were
+        return registries;
+    }
+
+    /**
+     * Adds the subscribers among the definitions the change touches, as the beans were when the context was compiled:
+     * a change applied in place leaves the definitions as they were.
+     *
+     * @param change The change
+     * @param listeners The subscriber classes, added to
+     * @return Whether a definition the change touches is one the registries are built from, or an MQTT publisher
+     */
+    private boolean collectChangedDefinitions(ClassChangeEvent change, List<String> listeners) {
+        boolean registries = false;
         for (BeanDefinition<?> definition : changedDefinitions(change)) {
             String beanType = definition.getBeanType().getName();
             if (declares(definition, LISTENER_STEREOTYPES) && !listeners.contains(beanType)) {
@@ -196,11 +226,7 @@ final class DevelopmentMqttReloader implements BeanPreDestroyEventListener<Abstr
                 registries = true;
             }
         }
-        // a change that touches none of these needs nothing: a module that recreated a bean the subscriber advice
-        // received destroyed the advice with it, and the context created it again and subscribed again
-        if (registries || !listeners.isEmpty()) {
-            restartSubscriptions(registries, listeners, registries ? "a payload serializer, a binder or an MQTT publisher changed" : listeners + " changed");
-        }
+        return registries;
     }
 
     private static Class<?> load(String className, ClassLoader loader) {
@@ -346,19 +372,10 @@ final class DevelopmentMqttReloader implements BeanPreDestroyEventListener<Abstr
         // then; it goes last, recreated already, and so skipped, when a registry it received was
         List<Object> beans = new ArrayList<>();
         if (!listeners.isEmpty()) {
-            Set<String> names = new HashSet<>(listeners);
-            for (BeanRegistration<?> registration : beanContext.getActiveBeanRegistrations(LISTENERS)) {
-                if (names.contains(registration.getBeanDefinition().getBeanType().getName())) {
-                    add(beans, registration.bean());
-                }
-            }
+            addListenerBeans(beans, listeners);
         }
         if (registries) {
-            for (Class<?> type : REGISTRIES) {
-                for (BeanRegistration<?> registration : beanContext.getActiveBeanRegistrations(type)) {
-                    add(beans, registration.bean());
-                }
-            }
+            addRegistryBeans(beans);
         }
         for (BeanRegistration<AbstractMqttSubscriberAdvice> registration : beanContext.getActiveBeanRegistrations(AbstractMqttSubscriberAdvice.class)) {
             add(beans, registration.bean());
@@ -371,6 +388,34 @@ final class DevelopmentMqttReloader implements BeanPreDestroyEventListener<Abstr
             // false for a bean destroyed with one recreated before it, and for all of them in a context that does
             // not track bean dependencies: they are kept, and the subscriptions stay until a restart
             context.recreate(bean);
+        }
+    }
+
+    /**
+     * Takes the subscriber beans of the changed subscriber classes.
+     *
+     * @param beans The beans to recreate, added to
+     * @param listeners The subscriber classes that changed
+     */
+    private void addListenerBeans(List<Object> beans, List<String> listeners) {
+        Set<String> names = new HashSet<>(listeners);
+        for (BeanRegistration<?> registration : beanContext.getActiveBeanRegistrations(LISTENERS)) {
+            if (names.contains(registration.getBeanDefinition().getBeanType().getName())) {
+                add(beans, registration.bean());
+            }
+        }
+    }
+
+    /**
+     * Takes the payload serializer and binder registries and the publisher advice.
+     *
+     * @param beans The beans to recreate, added to
+     */
+    private void addRegistryBeans(List<Object> beans) {
+        for (Class<?> type : REGISTRIES) {
+            for (BeanRegistration<?> registration : beanContext.getActiveBeanRegistrations(type)) {
+                add(beans, registration.bean());
+            }
         }
     }
 

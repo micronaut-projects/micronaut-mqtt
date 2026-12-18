@@ -16,6 +16,7 @@
 package io.micronaut.mqtt.dev;
 
 import com.hivemq.client.mqtt.MqttClient;
+import com.hivemq.client.mqtt.mqtt3.Mqtt3AsyncClient;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5AsyncClient;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5BlockingClient;
 import io.micronaut.context.ApplicationContext;
@@ -43,11 +44,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Runs an application with an MQTT subscriber, on the HiveMQ client, through the development runtime against a
- * broker, and edits the subscriber. A change applied in place subscribes the new subscriber; a restart unsubscribes the
- * retired generation as its context stops, keeps the client and its connection, on which the new generation subscribes
- * afresh, and nothing of the retired generation stays reachable. A change under {@code mqtt.client} releases the
- * client.
+ * Runs an application with an MQTT subscriber, on the HiveMQ client of either protocol version, through the
+ * development runtime against a broker, and edits the subscriber. A change applied in place subscribes the new
+ * subscriber; a restart unsubscribes the retired generation as its context stops, keeps the client and its connection,
+ * on which the new generation subscribes afresh, and nothing of the retired generation stays reachable. A change under
+ * {@code mqtt.client} releases the client.
  */
 class MqttReloadTest {
 
@@ -95,16 +96,18 @@ class MqttReloadTest {
             // the subscriber class changed in place: the topics are subscribed again for a new subscriber bean
             Object subscriber = subscriber(harness.context());
             long inPlaceStart = System.nanoTime();
+            List<String> retired = received(harness.context());
             changedInPlace(harness, "example.Subscriber");
             assertNotSame(subscriber, subscriber(harness.context()));
             awaitSubscribed(harness, publisher, "first");
             System.out.println("The new subscription received a message " + millisSince(inPlaceStart) + " ms after the change");
-            assertDeliveredOnce(harness, publisher, "first");
+            assertNotReceived(retired, assertDeliveredOnce(harness, publisher, "first"));
             subscriber = null;
 
             Mqtt5AsyncClient client = harness.context().getBean(Mqtt5AsyncClient.class);
 
             harness.source("example.Subscriber", SUBSCRIBER.formatted(TOPIC, "second"));
+            retired = received(harness.context());
             long reloadStart = System.nanoTime();
             harness.reload();
             assertEquals(2, harness.generation());
@@ -118,7 +121,8 @@ class MqttReloadTest {
             // the retired context unsubscribed its topics as it stopped: every message reaches the second generation once
             awaitSubscribed(harness, publisher, "second");
             System.out.println("The second generation received a message " + millisSince(reloadStart) + " ms after the reload started");
-            assertDeliveredOnce(harness, publisher, "second");
+            assertNotReceived(retired, assertDeliveredOnce(harness, publisher, "second"));
+            retired = null;
             assertFalse(received(harness.context()).stream().anyMatch(value -> value.startsWith("first")));
             ReloadTck.assertFollowsReload(harness, MqttReloadTest::subscriber);
             client = null;
@@ -156,6 +160,39 @@ class MqttReloadTest {
             awaitSubscribed(harness, publisher, "second");
             first = null;
             second = null;
+            ReloadTck.assertRetiredGenerationsCollected(harness);
+        } finally {
+            publisher.disconnect();
+        }
+    }
+
+    @Test
+    void aRestartKeepsTheMqtt3ClientAndTheNewGenerationReceivesEachMessageOnce() throws Exception {
+        Mqtt5BlockingClient publisher = publisher();
+        try (ReloadHarness harness = ReloadHarness.inDirectory(project)) {
+            configure(harness);
+            harness.property("mqtt.client.mqtt-version", "3");
+            harness.source("example.Subscriber", SUBSCRIBER.formatted(TOPIC, "first"));
+            harness.start();
+            assertReloaderPresent(harness.context());
+            awaitSubscribed(harness, publisher, "first");
+            Mqtt3AsyncClient client = harness.context().getBean(Mqtt3AsyncClient.class);
+            List<String> retired = received(harness.context());
+
+            harness.source("example.Subscriber", SUBSCRIBER.formatted(TOPIC, "second"));
+            harness.reload();
+            assertEquals(2, harness.generation());
+
+            // the v3 client, still connected, is kept
+            ReloadTck.assertRetained(harness, client);
+            assertSame(client, harness.context().getBean(Mqtt3AsyncClient.class));
+            assertTrue(client.getState().isConnected());
+            client = null;
+
+            // the retired context unsubscribed its topics as it stopped: every message reaches the second generation once
+            awaitSubscribed(harness, publisher, "second");
+            assertNotReceived(retired, assertDeliveredOnce(harness, publisher, "second"));
+            retired = null;
             ReloadTck.assertRetiredGenerationsCollected(harness);
         } finally {
             publisher.disconnect();
@@ -204,11 +241,13 @@ class MqttReloadTest {
      * Each message reaches the current subscriber exactly once: a subscription left by a previous subscriber advice on
      * the client would deliver it twice, or to the previous subscriber.
      */
-    private static void assertDeliveredOnce(ReloadHarness harness, Mqtt5BlockingClient publisher, String generation) throws InterruptedException {
+    private static List<String> assertDeliveredOnce(ReloadHarness harness, Mqtt5BlockingClient publisher, String generation) throws InterruptedException {
         List<String> expected = new ArrayList<>();
+        List<String> sent = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
             String value = "message-" + UUID.randomUUID();
             expected.add(generation + " " + value);
+            sent.add(value);
             publish(publisher, value);
         }
         awaitTrue("the " + generation + " subscriber receives " + expected, () -> received(harness.context()).containsAll(expected));
@@ -216,6 +255,18 @@ class MqttReloadTest {
         List<String> received = received(harness.context());
         for (String value : expected) {
             assertEquals(1, received.stream().filter(value::equals).count(), value + " was delivered once: " + received);
+        }
+        return sent;
+    }
+
+    /**
+     * The retired subscriber, whose list was kept through the deliveries, received none of the messages: a
+     * subscription of it left on the client would deliver them to it too. The list holds strings only, so keeping it
+     * keeps nothing of the retired generation reachable.
+     */
+    private static void assertNotReceived(List<String> retired, List<String> sent) {
+        for (String value : sent) {
+            assertTrue(retired.stream().noneMatch(received -> received.endsWith(" " + value)), "the retired subscriber received " + value + ": " + retired);
         }
     }
 

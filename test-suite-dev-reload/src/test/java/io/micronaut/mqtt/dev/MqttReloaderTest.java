@@ -21,7 +21,10 @@ import com.hivemq.client.mqtt.mqtt5.Mqtt5BlockingClient;
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.DefaultBeanContext;
 import io.micronaut.context.annotation.Factory;
+import io.micronaut.context.annotation.Prototype;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.context.condition.Condition;
+import io.micronaut.context.condition.ConditionContext;
 import io.micronaut.context.event.BeanCreatedEvent;
 import io.micronaut.context.event.BeanCreatedEventListener;
 import io.micronaut.context.reload.ClassChange;
@@ -45,6 +48,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -73,7 +77,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MqttReloaderTest {
 
     static final String TOPIC = "dev/reload";
+    static final String GREETING_TOPIC = "dev/reload/greeting";
     private static final String SPEC = "MqttReloaderTest";
+    private static final String NO_SUBSCRIBERS = "MqttReloaderTest.noSubscribers";
     private static final String RELOADER = "io.micronaut.mqtt.intercept.DevelopmentMqttReloader";
 
     private ApplicationContext context;
@@ -106,7 +112,11 @@ class MqttReloaderTest {
      * caches the argument binders by the identity of the arguments of the first invocation.
      */
     private void send(String value) {
-        publisher.publishWith().topic(TOPIC).qos(MqttQos.AT_LEAST_ONCE).payload(value.getBytes(StandardCharsets.UTF_8)).send();
+        send(TOPIC, value);
+    }
+
+    private void send(String topic, String value) {
+        publisher.publishWith().topic(topic).qos(MqttQos.AT_LEAST_ONCE).payload(value.getBytes(StandardCharsets.UTF_8)).send();
     }
 
     @Test
@@ -164,12 +174,65 @@ class MqttReloaderTest {
     }
 
     @Test
-    void anInPlaceChangeOfAFactoryThatProducesASerDesRecreatesTheRegistries() throws Exception {
+    void anInPlaceChangeOfAFactoryThatProducesASerDesRecreatesTheSerDesItProducedAndTheRegistries() throws Exception {
+        SerDesFactory.prefix = "before";
         devContext(true);
         MqttPayloadSerDesRegistry serDes = context.getBean(MqttPayloadSerDesRegistry.class);
+        GreetingSerDes produced = context.getBean(GreetingSerDes.class);
+        GreetingSubscriber greetings = context.getBean(GreetingSubscriber.class);
+        awaitGreeting(greetings, "one", "before:one");
+
+        // the factory method is edited in place to build the serializer with other settings
+        SerDesFactory.prefix = "after";
         context.publishEvent(classChange(Set.of(), List.of(new ClassChange(SerDesFactory.class.getName(), ClassChange.Kind.MODIFIED)), ReloadStrategy.RELOAD));
+
+        assertNotSame(produced, context.getBean(GreetingSerDes.class), "the serializer the factory produced is built again");
+        assertNotSame(serDes, context.getBean(MqttPayloadSerDesRegistry.class));
+        assertSame(greetings, context.getBean(GreetingSubscriber.class), "the subscriber bean is unchanged");
+        // the next message is deserialized by the serializer built by the new code
+        awaitGreeting(greetings, "two", "after:two");
+        assertFalse(greetings.received.contains("before:two"), "the serializer built before the change is not used: " + greetings.received);
+        assertDeliveredOnce(context.getBean(ReloadSubscriber.class), 2);
+    }
+
+    @Test
+    void anInPlaceChangeOfAFactoryThatProducesAPrototypeSerDesRecreatesTheRegistries() throws Exception {
+        devContext(true);
+        MqttPayloadSerDesRegistry serDes = context.getBean(MqttPayloadSerDesRegistry.class);
+        // the context holds no prototype: the change is found from the definition the registry was built from
+        context.publishEvent(classChange(Set.of(), List.of(new ClassChange(PrototypeSerDesFactory.class.getName(), ClassChange.Kind.MODIFIED)), ReloadStrategy.RELOAD));
         assertNotSame(serDes, context.getBean(MqttPayloadSerDesRegistry.class));
         assertDeliveredOnce(context.getBean(ReloadSubscriber.class), 2);
+    }
+
+    @Test
+    void theFirstSubscriberDefinitionRegisteredInAnApplicationWithoutSubscribersSubscribes() throws Exception {
+        Map<String, Object> properties = properties();
+        properties.put("spec.name", NO_SUBSCRIBERS);
+        properties.put("micronaut.dev.enabled", "true");
+        context = ApplicationContext.builder()
+            .properties(properties)
+            .start();
+        assertTrue(context.containsBean(reloader()));
+        assertTrue(context.getActiveBeanRegistrations(MqttSubscriberAdvice.class).isEmpty(), "without a Topic method the context creates no subscriber advice");
+
+        // a definition whose conditions fail subscribes nothing
+        ((DefaultBeanContext) context).notifyDefinitionChange(List.of(), List.of(lateSubscriberDefinition()));
+        assertTrue(context.getActiveBeanRegistrations(MqttSubscriberAdvice.class).isEmpty(), "a disabled subscriber creates no subscriber advice");
+
+        // the launcher registers the definition of a subscriber added while the application runs
+        LateSubscriber.added = true;
+        try {
+            BeanDefinition<LateSubscriber> definition = lateSubscriberDefinition();
+            ((DefaultBeanContext) context).notifyDefinitionChange(List.of(), List.of(definition));
+
+            assertEquals(1, context.getActiveBeanRegistrations(MqttSubscriberAdvice.class).size(), "the subscriber advice is created");
+            LateSubscriber subscriber = context.getBean(definition);
+            waitForSubscription(subscriber.received);
+            assertDeliveredOnce(subscriber.received, 2);
+        } finally {
+            LateSubscriber.added = false;
+        }
     }
 
     @Test
@@ -253,15 +316,34 @@ class MqttReloaderTest {
      * The subscription is acknowledged asynchronously: publishes until the subscriber receives one.
      */
     private void waitForSubscription(ReloadSubscriber subscriber) throws InterruptedException {
+        waitForSubscription(subscriber.received);
+    }
+
+    private void waitForSubscription(List<String> received) throws InterruptedException {
         long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
-        while (subscriber.received.stream().noneMatch(value -> value.startsWith("ready"))) {
+        while (received.stream().noneMatch(value -> value.startsWith("ready"))) {
             if (System.nanoTime() > deadline) {
                 throw new AssertionError("Timed out waiting for the subscription");
             }
             send("ready");
             Thread.sleep(200);
         }
-        subscriber.received.clear();
+        received.clear();
+    }
+
+    /**
+     * Publishes a greeting until the subscriber receives it as expected: the subscription is acknowledged
+     * asynchronously, and is restarted by some of the changes.
+     */
+    private void awaitGreeting(GreetingSubscriber subscriber, String text, String expected) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+        while (!subscriber.received.contains(expected)) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("Timed out waiting for " + expected + ": " + subscriber.received);
+            }
+            send(GREETING_TOPIC, text);
+            Thread.sleep(200);
+        }
     }
 
     private void sendAndAwait(ReloadSubscriber subscriber, String value) throws InterruptedException {
@@ -275,16 +357,20 @@ class MqttReloaderTest {
      */
     private void assertDeliveredOnce(ReloadSubscriber subscriber, int count) throws InterruptedException {
         waitForSubscription(subscriber);
+        assertDeliveredOnce(subscriber.received, count);
+    }
+
+    private void assertDeliveredOnce(List<String> received, int count) throws InterruptedException {
         List<String> sent = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             String value = "message-" + UUID.randomUUID();
             sent.add(value);
             send(value);
         }
-        awaitTrue(subscriber + " receives " + sent, () -> subscriber.received.containsAll(sent));
+        awaitTrue("the subscriber receives " + sent, () -> received.containsAll(sent));
         Thread.sleep(500);
         for (String value : sent) {
-            assertEquals(1, subscriber.received.stream().filter(value::equals).count(), value + " was delivered once: " + subscriber.received);
+            assertEquals(1, received.stream().filter(value::equals).count(), value + " was delivered once: " + received);
         }
     }
 
@@ -294,6 +380,18 @@ class MqttReloaderTest {
 
     private static Class<?> reloader() throws ClassNotFoundException {
         return Class.forName(RELOADER);
+    }
+
+    /**
+     * A new instance of the compiled definition of {@link LateSubscriber}, which evaluates its conditions afresh, as
+     * the launcher registers the definition of a class added while the application runs.
+     */
+    @SuppressWarnings("unchecked")
+    private static BeanDefinition<LateSubscriber> lateSubscriberDefinition() throws ReflectiveOperationException {
+        Class<?> type = Class.forName(MqttReloaderTest.class.getPackageName() + ".$MqttReloaderTest$LateSubscriber$Definition");
+        Constructor<?> constructor = type.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        return (BeanDefinition<LateSubscriber>) constructor.newInstance();
     }
 
     static void awaitTrue(String what, BooleanSupplier condition) throws InterruptedException {
@@ -358,29 +456,118 @@ class MqttReloaderTest {
         }
     }
 
-    @Factory
+    /**
+     * A subscriber of the payloads {@link GreetingSerDes} deserializes.
+     */
+    @MqttSubscriber
     @Requires(property = "spec.name", value = SPEC)
-    static class SerDesFactory {
-        @Singleton
-        UuidSerDes uuidSerDes() {
-            return new UuidSerDes();
+    static class GreetingSubscriber {
+        final List<String> received = new CopyOnWriteArrayList<>();
+
+        @Topic(GREETING_TOPIC)
+        void receive(Greeting greeting) {
+            received.add(greeting.text());
         }
     }
 
-    static class UuidSerDes implements MqttPayloadSerDes<UUID> {
-        @Override
-        public UUID deserialize(byte[] payload, Argument<UUID> argument) {
-            return payload == null ? null : UUID.fromString(new String(payload, StandardCharsets.UTF_8));
+    /**
+     * A subscriber that is disabled when the context starts: its definition is registered while it runs, as the
+     * launcher registers that of a class added while the application runs.
+     */
+    @MqttSubscriber
+    @Requires(property = "spec.name", value = NO_SUBSCRIBERS)
+    @Requires(condition = LateSubscriber.Added.class)
+    static class LateSubscriber {
+        /**
+         * Whether the class stands for one added while the application runs.
+         */
+        static volatile boolean added;
+
+        final List<String> received = new CopyOnWriteArrayList<>();
+
+        @Topic(TOPIC)
+        void receive(String value) {
+            received.add(value);
+        }
+
+        /**
+         * Enables the subscriber once it stands for an added class.
+         */
+        static final class Added implements Condition {
+            @Override
+            public boolean matches(ConditionContext context) {
+                return added;
+            }
+        }
+    }
+
+    record Greeting(String text) {
+    }
+
+    record Ping(String text) {
+    }
+
+    @Factory
+    @Requires(property = "spec.name", value = SPEC)
+    static class PrototypeSerDesFactory {
+        @Prototype
+        MqttPayloadSerDes<Ping> pingSerDes() {
+            return new MqttPayloadSerDes<>() {
+                @Override
+                public Ping deserialize(byte[] payload, Argument<Ping> argument) {
+                    return payload == null ? null : new Ping(new String(payload, StandardCharsets.UTF_8));
+                }
+
+                @Override
+                public byte[] serialize(Ping data) {
+                    return data == null ? null : data.text().getBytes(StandardCharsets.UTF_8);
+                }
+
+                @Override
+                public boolean supports(Argument<Ping> type) {
+                    return type.getType() == Ping.class;
+                }
+            };
+        }
+    }
+
+    @Factory
+    @Requires(property = "spec.name", value = SPEC)
+    static class SerDesFactory {
+        /**
+         * What the factory method builds the serializer with: a test changes it to stand for an edit of the method.
+         */
+        static volatile String prefix = "before";
+
+        @Singleton
+        GreetingSerDes greetingSerDes() {
+            return new GreetingSerDes(prefix);
+        }
+    }
+
+    /**
+     * Deserializes a greeting with the prefix it was built with.
+     */
+    static class GreetingSerDes implements MqttPayloadSerDes<Greeting> {
+        private final String prefix;
+
+        GreetingSerDes(String prefix) {
+            this.prefix = prefix;
         }
 
         @Override
-        public byte[] serialize(UUID data) {
-            return data == null ? null : data.toString().getBytes(StandardCharsets.UTF_8);
+        public Greeting deserialize(byte[] payload, Argument<Greeting> argument) {
+            return payload == null ? null : new Greeting(prefix + ":" + new String(payload, StandardCharsets.UTF_8));
         }
 
         @Override
-        public boolean supports(Argument<UUID> type) {
-            return type.getType() == UUID.class;
+        public byte[] serialize(Greeting data) {
+            return data == null ? null : data.text().getBytes(StandardCharsets.UTF_8);
+        }
+
+        @Override
+        public boolean supports(Argument<Greeting> type) {
+            return type.getType() == Greeting.class;
         }
     }
 

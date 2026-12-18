@@ -92,14 +92,16 @@ class PahoV5ReloadTest {
 
             awaitSubscribed(harness, publisher, "first");
             Object subscriber = subscriber(harness.context());
+            List<String> retired = received(harness.context());
             changedInPlace(harness, "example.Subscriber");
             assertNotSame(subscriber, subscriber(harness.context()));
             awaitSubscribed(harness, publisher, "first");
-            assertDeliveredOnce(harness, publisher, "first");
+            assertNotReceived(retired, assertDeliveredOnce(harness, publisher, "first"));
             subscriber = null;
 
             MqttAsyncClient client = harness.context().getBean(MqttAsyncClient.class);
             harness.source("example.Subscriber", SUBSCRIBER.formatted(TOPIC, "second"));
+            retired = received(harness.context());
             long reloadStart = System.nanoTime();
             harness.reload();
             assertEquals(2, harness.generation());
@@ -113,7 +115,8 @@ class PahoV5ReloadTest {
             // the retired context unsubscribed its topics as it stopped: every message reaches the second generation once
             awaitSubscribed(harness, publisher, "second");
             System.out.println("The second generation received a message " + Duration.ofNanos(System.nanoTime() - reloadStart).toMillis() + " ms after the reload started");
-            assertDeliveredOnce(harness, publisher, "second");
+            assertNotReceived(retired, assertDeliveredOnce(harness, publisher, "second"));
+            retired = null;
             assertFalse(received(harness.context()).stream().anyMatch(value -> value.startsWith("first")));
 
             // neither the subscriptions of the first generation, the retained client nor its executor keep it reachable
@@ -186,11 +189,13 @@ class PahoV5ReloadTest {
         }
     }
 
-    private static void assertDeliveredOnce(ReloadHarness harness, MqttClient publisher, String generation) throws Exception {
+    private static List<String> assertDeliveredOnce(ReloadHarness harness, MqttClient publisher, String generation) throws Exception {
         List<String> expected = new ArrayList<>();
+        List<String> sent = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
             String value = "message-" + UUID.randomUUID();
             expected.add(generation + " " + value);
+            sent.add(value);
             publish(publisher, value);
         }
         awaitTrue("the " + generation + " subscriber receives " + expected, () -> received(harness.context()).containsAll(expected));
@@ -198,6 +203,18 @@ class PahoV5ReloadTest {
         List<String> received = received(harness.context());
         for (String value : expected) {
             assertEquals(1, received.stream().filter(value::equals).count(), value + " was delivered once: " + received);
+        }
+        return sent;
+    }
+
+    /**
+     * The retired subscriber, whose list was kept through the deliveries, received none of the messages: a
+     * subscription of it left on the client would deliver them to it too. The list holds strings only, so keeping it
+     * keeps nothing of the retired generation reachable.
+     */
+    private static void assertNotReceived(List<String> retired, List<String> sent) {
+        for (String value : sent) {
+            assertTrue(retired.stream().noneMatch(received -> received.endsWith(" " + value)), "the retired subscriber received " + value + ": " + retired);
         }
     }
 

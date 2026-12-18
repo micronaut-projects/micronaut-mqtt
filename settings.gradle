@@ -4,8 +4,8 @@ pluginManagement {
             name = providers.gradleProperty('mavenCentralMirrorName').get()
             url = uri(providers.gradleProperty('mavenCentralMirrorUrl').get())
         }
-        mavenCentral()
         gradlePluginPortal()
+        mavenCentral()
     }
 }
 
@@ -19,6 +19,7 @@ dependencyResolutionManagement {
             name = providers.gradleProperty('mavenCentralMirrorName').get()
             url = uri(providers.gradleProperty('mavenCentralMirrorUrl').get())
         }
+        gradlePluginPortal()
         mavenCentral()
     }
 }

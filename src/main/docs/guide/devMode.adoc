@@ -1,0 +1,18 @@
+In development mode, with Micronaut's development runtime, the MQTT subscriptions follow the code as it changes. Outside development mode nothing of this is active, and nothing of it is on the path of a message received or published.
+
+=== Changes applied in place
+
+When a change is applied in place, without restarting the application:
+
+* Changing a subscriber class, or registering or removing a subscriber definition, recreates the changed subscriber beans and resubscribes **all** topics. A single subscriber cannot be unsubscribed on its own, so for a moment no subscriber receives messages.
+* Changing a payload serializer (`MqttPayloadSerDes`), a binder (`MqttBinder`), one of their registries, an `@MqttPublisher` client, or a factory that produces one of these, recreates the changed beans, the serializer and binder registries and the publisher advice, then resubscribes all topics. The same happens when a change retires a classloader.
+* The first subscriber added to an application that started without one subscribes its topics.
+* Any other change leaves the subscriptions as they are.
+
+The subscriptions of the replaced subscribers are removed from the client before the new ones are made, so each message is delivered once, to the new subscriber. If the broker does not acknowledge the removal, a warning is logged, and the client may keep delivering to the replaced subscriber until it reconnects.
+
+=== Restarts
+
+When a change restarts the application, the stopped application removes its subscriptions as it stops, and the new one subscribes again. The MQTT client and its connection are kept across the restart, for HiveMQ and for Eclipse Paho v3 and v5, so the application does not reconnect to the broker.
+
+The client is released, and the new application connects again, when the configuration under `mqtt.client` changes. With Eclipse Paho, a change of the consumer executor configuration (`micronaut.executors.consumer`) releases it too. With HiveMQ and MQTT 5, the client is not kept when the application defines a `Mqtt5EnhancedAuthMechanism`.

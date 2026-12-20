@@ -19,6 +19,7 @@ import com.hivemq.client.mqtt.MqttClient;
 import com.hivemq.client.mqtt.datatypes.MqttQos;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5BlockingClient;
 import io.micronaut.context.ApplicationContext;
+import io.micronaut.context.BeanContext;
 import io.micronaut.context.DefaultBeanContext;
 import io.micronaut.context.annotation.Factory;
 import io.micronaut.context.annotation.Prototype;
@@ -39,8 +40,10 @@ import io.micronaut.mqtt.annotation.v5.MqttPublisher;
 import io.micronaut.mqtt.bind.MqttBinderRegistry;
 import io.micronaut.mqtt.bind.MqttBindingContext;
 import io.micronaut.mqtt.bind.TypedMqttBinder;
+import io.micronaut.mqtt.exception.MqttSubscriberExceptionHandler;
 import io.micronaut.mqtt.hivemq.intercept.MqttSubscriberAdvice;
 import io.micronaut.mqtt.hivemq.v5.intercept.Mqtt5IntroductionAdvice;
+import io.micronaut.mqtt.intercept.AbstractMqttSubscriberAdvice;
 import io.micronaut.mqtt.serdes.MqttPayloadSerDes;
 import io.micronaut.mqtt.serdes.MqttPayloadSerDesRegistry;
 import jakarta.inject.Singleton;
@@ -62,9 +65,11 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -78,6 +83,7 @@ class MqttReloaderTest {
 
     static final String TOPIC = "dev/reload";
     static final String GREETING_TOPIC = "dev/reload/greeting";
+    static final String PROTOTYPE_TOPIC = "dev/reload/prototype";
     private static final String SPEC = "MqttReloaderTest";
     private static final String NO_SUBSCRIBERS = "MqttReloaderTest.noSubscribers";
     private static final String RELOADER = "io.micronaut.mqtt.intercept.DevelopmentMqttReloader";
@@ -206,6 +212,22 @@ class MqttReloaderTest {
     }
 
     @Test
+    void anInPlaceChangeOfTheSuperclassOfAPrototypeSubscriberResubscribesOnANewInstance() throws Exception {
+        PrototypeSubscriberBase.RECEIVED.clear();
+        devContext(true);
+        MqttSubscriberAdvice advice = context.getBean(MqttSubscriberAdvice.class);
+        String before = awaitPrototypeReceives("one");
+
+        // the unannotated superclass of the prototype subscriber, whose construction-time state it holds, changes
+        context.publishEvent(classChange(Set.of(), List.of(new ClassChange(PrototypeSubscriberBase.class.getName(), ClassChange.Kind.MODIFIED)), ReloadStrategy.RELOAD));
+
+        assertNotSame(advice, context.getBean(MqttSubscriberAdvice.class), "the subscriptions restart for a prototype subscriber the context does not hold");
+        String after = awaitPrototypeReceives("two");
+        assertNotEquals(instance(before), instance(after), "the new subscription delivers to a new prototype instance");
+        assertFalse(PrototypeSubscriberBase.RECEIVED.contains(instance(before) + ":two"), "the retired instance received nothing: " + PrototypeSubscriberBase.RECEIVED);
+    }
+
+    @Test
     void theFirstSubscriberDefinitionRegisteredInAnApplicationWithoutSubscribersSubscribes() throws Exception {
         Map<String, Object> properties = properties();
         properties.put("spec.name", NO_SUBSCRIBERS);
@@ -227,6 +249,8 @@ class MqttReloaderTest {
             ((DefaultBeanContext) context).notifyDefinitionChange(List.of(), List.of(definition));
 
             assertEquals(1, context.getActiveBeanRegistrations(MqttSubscriberAdvice.class).size(), "the subscriber advice is created");
+            // as at startup, every enabled subscriber advice is given the methods
+            assertEquals(List.of(TOPIC), context.getBean(RecordingSubscriberAdvice.class).subscribed, "the second subscriber advice is given the methods");
             LateSubscriber subscriber = context.getBean(definition);
             waitForSubscription(subscriber.received);
             assertDeliveredOnce(subscriber.received, 2);
@@ -329,6 +353,31 @@ class MqttReloaderTest {
             Thread.sleep(200);
         }
         received.clear();
+    }
+
+    /**
+     * Publishes a value to the prototype subscriber until an instance receives it.
+     *
+     * @return What the instance recorded: its number, a colon and the value
+     */
+    private String awaitPrototypeReceives(String value) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+        while (true) {
+            for (String received : PrototypeSubscriberBase.RECEIVED) {
+                if (received.endsWith(":" + value)) {
+                    return received;
+                }
+            }
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("Timed out waiting for the prototype subscriber to receive " + value + ": " + PrototypeSubscriberBase.RECEIVED);
+            }
+            send(PROTOTYPE_TOPIC, value);
+            Thread.sleep(200);
+        }
+    }
+
+    private static String instance(String received) {
+        return received.substring(0, received.indexOf(':'));
     }
 
     /**
@@ -505,6 +554,52 @@ class MqttReloaderTest {
     }
 
     record Ping(String text) {
+    }
+
+    /**
+     * The unannotated superclass of {@link PrototypeSubscriber}, which numbers each instance as it is built.
+     */
+    static class PrototypeSubscriberBase {
+        static final AtomicInteger CREATED = new AtomicInteger();
+        static final List<String> RECEIVED = new CopyOnWriteArrayList<>();
+
+        final int instance = CREATED.incrementAndGet();
+    }
+
+    /**
+     * A prototype subscriber, which the context does not hold, recording what each instance receives.
+     */
+    @MqttSubscriber
+    @Prototype
+    @Requires(property = "spec.name", value = SPEC)
+    static class PrototypeSubscriber extends PrototypeSubscriberBase {
+        @Topic(PROTOTYPE_TOPIC)
+        void receive(String value) {
+            RECEIVED.add(instance + ":" + value);
+        }
+    }
+
+    /**
+     * A second subscriber advice, as a second client module provides one, recording the topics it is given.
+     */
+    @Singleton
+    @Requires(property = "spec.name", value = NO_SUBSCRIBERS)
+    static class RecordingSubscriberAdvice extends AbstractMqttSubscriberAdvice<Object> {
+        final List<String> subscribed = new CopyOnWriteArrayList<>();
+
+        RecordingSubscriberAdvice(BeanContext beanContext, MqttBinderRegistry binderRegistry, MqttSubscriberExceptionHandler exceptionHandler) {
+            super(beanContext, binderRegistry, exceptionHandler);
+        }
+
+        @Override
+        public void subscribe(String[] topics, int[] qos, Consumer<MqttBindingContext<Object>> callback) {
+            subscribed.addAll(List.of(topics));
+        }
+
+        @Override
+        public void unsubscribe(Set<String> topics) {
+            // it subscribed nothing on a client
+        }
     }
 
     @Factory

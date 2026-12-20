@@ -39,10 +39,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
@@ -62,6 +65,12 @@ public abstract class AbstractMqttSubscriberAdvice<M> implements ExecutableMetho
     private final MqttBinderRegistry binderRegistry;
     private final MqttSubscriberExceptionHandler exceptionHandler;
     private final Set<String> topics = new HashSet<>();
+    /**
+     * The definitions of the subscribers given to this advice, which the development reloader matches against a
+     * class changed in place, a prototype subscriber included. Filled as the methods are processed, never on the path
+     * of a message.
+     */
+    private final Set<BeanDefinition<?>> processedDefinitions = ConcurrentHashMap.newKeySet();
 
     public AbstractMqttSubscriberAdvice(BeanContext beanContext,
                                         MqttBinderRegistry binderRegistry,
@@ -77,6 +86,7 @@ public abstract class AbstractMqttSubscriberAdvice<M> implements ExecutableMetho
             List<AnnotationValue<Topic>> topicAnnotations = method.getAnnotationValuesByType(Topic.class);
             if (!topicAnnotations.isEmpty()) {
 
+                processedDefinitions.add(beanDefinition);
                 Object bean = beanContext.getBean(beanDefinition);
 
                 try {
@@ -126,6 +136,13 @@ public abstract class AbstractMqttSubscriberAdvice<M> implements ExecutableMetho
     @Override
     public void close() throws Exception {
         unsubscribe(topics);
+    }
+
+    /**
+     * @return The definitions of the subscribers given to this advice
+     */
+    Collection<BeanDefinition<?>> processedDefinitions() {
+        return Collections.unmodifiableSet(processedDefinitions);
     }
 
     private void handleException(Exception e, Object bean, ExecutableMethod<?, ?> method) {

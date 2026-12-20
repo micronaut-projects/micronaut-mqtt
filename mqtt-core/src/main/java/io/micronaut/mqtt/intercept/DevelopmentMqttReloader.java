@@ -50,7 +50,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -221,13 +220,12 @@ final class DevelopmentMqttReloader implements BeanPreDestroyEventListener<Abstr
     /**
      * Adds the subscriber beans and the beans the registries are built from that the change touches, as their
      * definitions were when the context was compiled: a change applied in place leaves the definitions as they were.
-     * The subscribers and the publisher clients are read from the beans the context holds, and the payload serializers,
-     * binders and registries from the definitions of their types, so that no condition of an unrelated definition is
-     * evaluated: the context caches a condition that fails, and evaluating one of an unrelated bean whose
-     * {@code @Requires(beans = ...)} fails only until its bean is registered would disable it for good. A subscriber
-     * the subscriber advice received is held. The definitions find a serializer or binder that is not a singleton, such
-     * as a prototype a changed factory produces, which the registries are rebuilt to receive afresh; a singleton among
-     * them is recreated first.
+     * The subscribers are the definitions the subscriber advice was given, the publisher clients the beans the context
+     * holds, and the payload serializers, binders and registries the definitions of their types, so that no condition
+     * of an unrelated definition is evaluated: the context caches a condition that fails, and evaluating one of an
+     * unrelated bean whose {@code @Requires(beans = ...)} fails only until its bean is registered would disable it for
+     * good. The definitions find a subscriber, serializer or binder that is not a singleton, such as a prototype, which
+     * the recreated advice or registries receive afresh; a singleton serializer or binder is recreated first.
      *
      * @param change The change
      * @param listeners The subscriber classes, added to
@@ -235,29 +233,65 @@ final class DevelopmentMqttReloader implements BeanPreDestroyEventListener<Abstr
      * @return Whether a bean the change touches is one the registries are built from, or an MQTT publisher
      */
     private boolean collectChangedBeans(ClassChangeEvent change, List<String> listeners, List<Object> registered) {
-        for (BeanRegistration<?> registration : beanContext.getActiveBeanRegistrations(LISTENERS)) {
-            String beanType = registration.getBeanDefinition().getBeanType().getName();
-            if (!listeners.contains(beanType) && change.affectsDefinition(registration.getBeanDefinition())) {
-                listeners.add(beanType);
-            }
-        }
-        boolean registries = false;
-        for (BeanRegistration<?> registration : beanContext.getActiveBeanRegistrations(REGISTERED)) {
-            if (change.affectsDefinition(registration.getBeanDefinition())) {
-                registries = true;
-                add(registered, registration.bean());
-            }
-        }
-        if (!registries) {
-            for (Class<?> type : REGISTERED_TYPES) {
-                for (BeanDefinition<?> definition : beanContext.getBeanDefinitions(type)) {
-                    if (change.affectsDefinition(definition)) {
-                        return true;
-                    }
+        collectChangedListeners(change, listeners);
+        boolean registries = collectChangedRegisteredBeans(change, registered);
+        return registries || affectsRegisteredDefinition(change);
+    }
+
+    /**
+     * Adds the subscribers that the change touches among the definitions the active subscriber advice was given, a
+     * prototype subscriber included.
+     *
+     * @param change The change
+     * @param listeners The subscriber classes, added to
+     */
+    @SuppressWarnings("rawtypes")
+    private void collectChangedListeners(ClassChangeEvent change, List<String> listeners) {
+        for (BeanRegistration<AbstractMqttSubscriberAdvice> registration : beanContext.getActiveBeanRegistrations(AbstractMqttSubscriberAdvice.class)) {
+            AbstractMqttSubscriberAdvice<?> advice = registration.bean();
+            for (BeanDefinition<?> definition : advice.processedDefinitions()) {
+                String beanType = definition.getBeanType().getName();
+                if (!listeners.contains(beanType) && change.affectsDefinition(definition)) {
+                    listeners.add(beanType);
                 }
             }
         }
-        return registries;
+    }
+
+    /**
+     * Adds the singletons the registries are built from, and the publisher clients, that the change touches.
+     *
+     * @param change The change
+     * @param registered The beans, added to
+     * @return Whether one was found
+     */
+    private boolean collectChangedRegisteredBeans(ClassChangeEvent change, List<Object> registered) {
+        boolean found = false;
+        for (BeanRegistration<?> registration : beanContext.getActiveBeanRegistrations(REGISTERED)) {
+            if (change.affectsDefinition(registration.getBeanDefinition())) {
+                found = true;
+                add(registered, registration.bean());
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Whether the change touches a definition of a payload serializer, a binder or a registry, one that is not a
+     * singleton included.
+     *
+     * @param change The change
+     * @return Whether it does
+     */
+    private boolean affectsRegisteredDefinition(ClassChangeEvent change) {
+        for (Class<?> type : REGISTERED_TYPES) {
+            for (BeanDefinition<?> definition : beanContext.getBeanDefinitions(type)) {
+                if (change.affectsDefinition(definition)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static Class<?> load(String className, ClassLoader loader) {
@@ -422,35 +456,50 @@ final class DevelopmentMqttReloader implements BeanPreDestroyEventListener<Abstr
     /**
      * Creates the subscriber advice, which the context creates at startup only when a bean has a {@code Topic} method,
      * and gives it the {@code Topic} methods of the subscriber definitions registered, as the context gives it those
-     * of the beans it has at startup. A later change restarts the subscriptions as it would have. A definition whose
-     * conditions fail is skipped, as the context skips it at startup: only the conditions of these subscriber
-     * definitions are evaluated.
+     * of the beans it has at startup. As at startup, every enabled subscriber advice is given each method. A later
+     * change restarts the subscriptions as it would have. A definition whose conditions fail is skipped, as the
+     * context skips it at startup: only the conditions of these subscriber definitions are evaluated.
      *
      * @param added The subscriber definitions registered
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     private void subscribeFirst(Collection<BeanDefinition<Object>> added) {
-        AbstractMqttSubscriberAdvice<?> advice = null;
-        for (BeanDefinition<Object> definition : added) {
+        List<TopicMethod> methods = topicMethods(added);
+        if (methods.isEmpty()) {
+            return;
+        }
+        Collection<AbstractMqttSubscriberAdvice> advices = beanContext.getBeansOfType(AbstractMqttSubscriberAdvice.class);
+        if (advices.isEmpty()) {
+            // no client module provides one
+            return;
+        }
+        LOG.debug("Subscribing the first MQTT subscribers: {}", names(added));
+        for (AbstractMqttSubscriberAdvice<?> advice : advices) {
+            for (TopicMethod method : methods) {
+                advice.process(method.definition(), method.method());
+            }
+        }
+    }
+
+    /**
+     * The {@code Topic} methods of the enabled definitions.
+     *
+     * @param definitions The definitions
+     * @return The methods
+     */
+    private List<TopicMethod> topicMethods(Collection<BeanDefinition<Object>> definitions) {
+        List<TopicMethod> methods = new ArrayList<>();
+        for (BeanDefinition<Object> definition : definitions) {
             if (!definition.isEnabled(beanContext)) {
                 continue;
             }
             for (ExecutableMethod<Object, ?> method : definition.getExecutableMethods()) {
-                if (!method.hasStereotype(Topic.class)) {
-                    continue;
+                if (method.hasStereotype(Topic.class)) {
+                    methods.add(new TopicMethod(definition, method));
                 }
-                if (advice == null) {
-                    Optional<AbstractMqttSubscriberAdvice> found = beanContext.findBean(AbstractMqttSubscriberAdvice.class);
-                    if (found.isEmpty()) {
-                        // no client module provides one
-                        return;
-                    }
-                    advice = found.get();
-                    LOG.debug("Subscribing the first MQTT subscribers: {}", names(added));
-                }
-                advice.process(definition, method);
             }
         }
+        return methods;
     }
 
     private static List<String> names(Collection<? extends BeanDefinition<?>> definitions) {
@@ -603,6 +652,15 @@ final class DevelopmentMqttReloader implements BeanPreDestroyEventListener<Abstr
         public int getOrder() {
             return Ordered.LOWEST_PRECEDENCE;
         }
+    }
+
+    /**
+     * A {@code Topic} method and the definition it belongs to.
+     *
+     * @param definition The definition
+     * @param method The method
+     */
+    private record TopicMethod(BeanDefinition<Object> definition, ExecutableMethod<Object, ?> method) {
     }
 
 }

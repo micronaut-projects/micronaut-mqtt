@@ -9,7 +9,7 @@ When a change is applied in place, without restarting the application:
 * The first subscriber added to an application that started without one subscribes its topics.
 * Any other change leaves the subscriptions as they are.
 
-The subscriptions of the replaced subscribers are removed from the client before the new ones are made, so each message is delivered once, to the new subscriber. If the broker does not acknowledge the removal, a warning is logged, and the client may keep delivering to the replaced subscriber until it reconnects.
+The subscriptions of the replaced subscribers are removed from the client before the new ones are made, so a message that arrives after the new subscription is in place goes to the new subscriber and not to the replaced one. Resubscribing does not change the delivery guarantees of the configured QoS: a message published while no subscription is in place can be missed, and at QoS 1 the broker may deliver a message again. If the broker does not acknowledge the removal, a warning is logged, and the client may keep delivering to the replaced subscriber until it reconnects.
 
 === Restarts
 

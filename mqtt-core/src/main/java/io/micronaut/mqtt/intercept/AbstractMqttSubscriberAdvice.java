@@ -70,9 +70,10 @@ public abstract class AbstractMqttSubscriberAdvice<M> implements ExecutableMetho
      * The definitions of the subscribers given to this advice, which the development reloader matches against a
      * class changed in place, a prototype subscriber included. Null, and never filled, unless the reloader, which
      * exists only in development mode, asked for them as the advice was created. Filled as the methods are processed,
-     * never on the path of a message.
+     * never on the path of a message. The set, a concurrent one, is assigned as the advice is created, before the
+     * context publishes it, which makes the assignment visible to every thread that later gets the advice.
      */
-    private volatile @Nullable Set<BeanDefinition<?>> processedDefinitions;
+    private @Nullable Set<BeanDefinition<?>> processedDefinitions;
 
     public AbstractMqttSubscriberAdvice(BeanContext beanContext,
                                         MqttBinderRegistry binderRegistry,

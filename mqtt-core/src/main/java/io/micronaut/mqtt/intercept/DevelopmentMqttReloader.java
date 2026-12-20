@@ -21,6 +21,8 @@ import io.micronaut.context.Qualifier;
 import io.micronaut.context.WatchableBeanContext;
 import io.micronaut.context.annotation.Context;
 import io.micronaut.context.env.DevelopmentActive;
+import io.micronaut.context.event.BeanCreatedEvent;
+import io.micronaut.context.event.BeanCreatedEventListener;
 import io.micronaut.context.event.BeanPreDestroyEvent;
 import io.micronaut.context.event.BeanPreDestroyEventListener;
 import io.micronaut.context.reload.ClassChange;
@@ -102,7 +104,7 @@ import java.util.stream.Stream;
 @Internal
 @Context
 @DevelopmentActive
-final class DevelopmentMqttReloader implements BeanPreDestroyEventListener<AbstractMqttSubscriberAdvice<?>> {
+final class DevelopmentMqttReloader implements BeanCreatedEventListener<AbstractMqttSubscriberAdvice<?>>, BeanPreDestroyEventListener<AbstractMqttSubscriberAdvice<?>> {
 
     private static final Logger LOG = LoggerFactory.getLogger(DevelopmentMqttReloader.class);
 
@@ -152,6 +154,21 @@ final class DevelopmentMqttReloader implements BeanPreDestroyEventListener<Abstr
             watchable.definitions().qualifier(REGISTERED).watch(new RegistryDefinitionsWatcher());
             watchable.classChanges().watch(new ClassWatcher());
         }
+    }
+
+    /**
+     * Has a subscriber advice record the subscriber definitions it is given, which a class changed in place is matched
+     * against, a prototype subscriber included. It is created before the context gives it its methods. Outside
+     * development mode this reloader does not exist, and the advice records nothing.
+     *
+     * @param event The event
+     * @return The advice
+     */
+    @Override
+    public AbstractMqttSubscriberAdvice<?> onCreated(BeanCreatedEvent<AbstractMqttSubscriberAdvice<?>> event) {
+        AbstractMqttSubscriberAdvice<?> advice = event.getBean();
+        advice.trackProcessedDefinitions();
+        return advice;
     }
 
     /**

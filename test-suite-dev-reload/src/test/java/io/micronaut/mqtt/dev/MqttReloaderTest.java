@@ -52,6 +52,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -71,6 +72,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -305,6 +307,7 @@ class MqttReloaderTest {
             .start();
         assertFalse(context.containsBean(reloader()));
         MqttSubscriberAdvice advice = context.getBean(MqttSubscriberAdvice.class);
+        assertNull(trackedDefinitions(advice), "outside development mode the advice records no subscriber definition");
         MqttPayloadSerDesRegistry serDes = context.getBean(MqttPayloadSerDesRegistry.class);
         ReloadSubscriber subscriber = context.getBean(ReloadSubscriber.class);
         waitForSubscription(subscriber);
@@ -429,6 +432,15 @@ class MqttReloaderTest {
 
     private static Class<?> reloader() throws ClassNotFoundException {
         return Class.forName(RELOADER);
+    }
+
+    /**
+     * The subscriber definitions the advice records for the development reloader, null when it records none.
+     */
+    private static Object trackedDefinitions(AbstractMqttSubscriberAdvice<?> advice) throws ReflectiveOperationException {
+        Field field = AbstractMqttSubscriberAdvice.class.getDeclaredField("processedDefinitions");
+        field.setAccessible(true);
+        return field.get(advice);
     }
 
     /**

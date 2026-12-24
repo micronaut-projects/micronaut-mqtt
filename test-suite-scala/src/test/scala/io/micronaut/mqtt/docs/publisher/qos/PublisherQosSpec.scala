@@ -11,9 +11,9 @@ class PublisherQosSpec extends MqttTest:
     withSubscription(context) { receive =>
       val productClient = context.getBean(classOf[ProductClient])
       productClient.send("static".getBytes)
-      productClient.send("per execution".getBytes, 1)
+      productClient.send("per execution".getBytes, 0)
 
       val received = Seq.fill(2)(receive())
-      assertEquals(Set("static" -> 2, "per execution" -> 1), received.map(m => m.body -> m.message.getQos).toSet)
+      assertEquals(Set("static" -> 2, "per execution" -> 0), received.map(m => m.body -> m.message.getQos).toSet)
     }
   }

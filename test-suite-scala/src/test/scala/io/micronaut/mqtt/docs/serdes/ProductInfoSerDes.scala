@@ -20,21 +20,21 @@ class ProductInfoSerDes(conversionService: ConversionService) // <3>
 
   @Nullable
   override def deserialize(payload: Array[Byte], argument: Argument[ProductInfo]): ProductInfo =
-    String(payload, UTF_8).split('|') match
-      case Array(size, rawCount, rawSealed) =>
+    String(payload, UTF_8).split("\\|", 3).toList match
+      case rawCount :: rawSealed :: size =>
         val productInfo =
           for
             count <- conversionService.convert(rawCount, classOf[Long]).toScala
             isSealed <- conversionService.convert(rawSealed, classOf[Boolean]).toScala
-          yield ProductInfo(Option(size).filter(_ != "null"), count, isSealed) // <4>
+          yield ProductInfo(size.headOption, count, isSealed) // <4>
         productInfo.orNull
       case _ => null
 
   @Nullable
   override def serialize(@Nullable data: ProductInfo): Array[Byte] =
     if data == null then null
-    else s"${data.size.orNull}|${data.count}|${data.isSealed}".getBytes(UTF_8) // <5>
+    else (List(data.count, data.isSealed) ++ data.size).mkString("|").getBytes(UTF_8) // <5>
 
   override def supports(argument: Argument[ProductInfo]): Boolean = // <6>
-    argument.getType.isAssignableFrom(classOf[ProductInfo])
+    argument.getType == classOf[ProductInfo]
 // end::clazz[]

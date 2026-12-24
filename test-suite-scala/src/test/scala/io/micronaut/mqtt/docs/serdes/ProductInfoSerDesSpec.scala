@@ -3,8 +3,10 @@ package io.micronaut.mqtt.docs.serdes
 import io.micronaut.core.`type`.Argument
 import io.micronaut.mqtt.docs.MqttTest
 import io.micronaut.mqtt.serdes.MqttPayloadSerDesRegistry
-import org.junit.jupiter.api.Assertions.{assertEquals, assertSame, assertTrue}
+import org.junit.jupiter.api.Assertions.{assertEquals, assertSame, assertThrows, assertTrue}
 import org.junit.jupiter.api.Test
+
+import java.nio.charset.StandardCharsets.UTF_8
 
 class ProductInfoSerDesSpec extends MqttTest:
 
@@ -19,7 +21,7 @@ class ProductInfoSerDesSpec extends MqttTest:
       // end::producer[]
 
       val received = Seq.fill(3)(receive())
-      assertEquals(Seq("10|true|small", "20|true|medium", "30|false"), received.map(_.body))
+      assertEquals(Seq("small|10|true", "medium|20|true", "null|30|false"), received.map(_.body))
 
       val serDes = context.getBean(classOf[ProductInfoSerDes])
       assertEquals(
@@ -38,9 +40,18 @@ class ProductInfoSerDesSpec extends MqttTest:
   }
 
   @Test
-  def testSizesAreKeptAsTheyAre(): Unit = withApplication { context =>
+  def testUsesTheFormatOfTheOtherLanguages(): Unit = withApplication { context =>
     val serDes = context.getBean(classOf[ProductInfoSerDes])
-    for size <- List(None, Some(""), Some("null"), Some("a|b")) do
+    val bodies = Map("small|10|true" -> Some("small"), "null|10|true" -> None, "|10|true" -> Some(""))
+    for (body, size) <- bodies do
       val productInfo = ProductInfo(size, 10L, true)
-      assertEquals(productInfo, serDes.deserialize(serDes.serialize(productInfo), Argument.of(classOf[ProductInfo])))
+      assertEquals(body, String(serDes.serialize(productInfo), UTF_8))
+      assertEquals(productInfo, serDes.deserialize(body.getBytes(UTF_8), Argument.of(classOf[ProductInfo])))
+  }
+
+  @Test
+  def testRejectsSizesTheFormatCannotRepresent(): Unit = withApplication { context =>
+    val serDes = context.getBean(classOf[ProductInfoSerDes])
+    for size <- List("null", "a|b") do
+      assertThrows(classOf[IllegalArgumentException], () => serDes.serialize(ProductInfo(Some(size), 10L, true)))
   }

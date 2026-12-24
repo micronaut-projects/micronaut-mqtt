@@ -14,6 +14,9 @@ NOTE: Python has no method overloading, so the method with the per-execution pro
 [.lang-java.lang-kotlin.lang-groovy]
 For method arguments, if the value is not supplied to the annotation, the argument name will be used as the property name. For example, `@MqttProperty String userId` would result in the property `userId` being set on the properties object before publishing.
 
+[.lang-scala]
+For method arguments, if the value is not supplied to the annotation, the argument name will be used as the property name. For example, `@MqttProperty userId: String` would result in the property `userId` being set on the properties object before publishing.
+
 [.lang-python]
 For method arguments, if the value is not supplied to the annotation, the argument name will be used as the property name. For example, `userId: Annotated[str, MqttProperty]` would result in the property `userId` being set on the properties object before publishing.
 

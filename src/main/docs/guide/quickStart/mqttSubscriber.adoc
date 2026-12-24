@@ -2,6 +2,11 @@ To listen to MQTT messages you can use the ann:mqtt.annotation.MqttSubscriber[] 
 
 The following example will listen for messages published by the `ProductClient` in the previous section:
 
+[.lang-scala]
+--
+NOTE: Micronaut Scala 1.0.0-M3 cannot compile a class annotated with `@MqttSubscriber`, so the subscriber examples of this guide have no Scala version yet. Publishers, argument binders and custom serializers work.
+--
+
 snippet::io.micronaut.mqtt.docs.quickstart.ProductListener[tags="imports,clazz"]
 
 <1> The ann:mqtt.annotation.MqttSubscriber[] is used to designate the bean as a message listener.

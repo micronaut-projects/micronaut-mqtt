@@ -1,0 +1,34 @@
+plugins {
+    id 'io.micronaut.build.internal.mqtt-tests'
+    id 'scala'
+}
+
+def scalaVersion = libs.versions.scala.get()
+
+dependencies {
+    // The compiler plugin does the work of the annotation processor. It is published once per full Scala version.
+    scalaCompilerPlugins "io.micronaut.scala:micronaut-inject-scala_${scalaVersion}:${libs.versions.micronaut.scala.get()}"
+
+    testImplementation libs.scala3.library
+    testImplementation mnTest.micronaut.test.junit5
+    testImplementation mnTest.junit.jupiter.api
+    testImplementation platform(mnTest.boms.testcontainers)
+    testImplementation libs.testcontainers
+    testImplementation projects.testSuiteUtils
+    testImplementation projects.micronautMqttv5
+    testImplementation mnSerde.micronaut.serde.jackson
+    testRuntimeOnly libs.micronaut.runtime.scala
+    testRuntimeOnly mnTest.junit.jupiter.engine
+    testRuntimeOnly mnTest.junit.platform.launcher
+    testRuntimeOnly mnLogging.logback.classic
+}
+
+tasks.withType(ScalaCompile).configureEach {
+    // Without this Gradle asks for Java 8 bytecode, which Scala 3.9 rejects
+    scalaCompileOptions.additionalParameters.add('-release:25')
+    scalaCompileOptions.forkOptions.jvmArgs.add('--add-modules=java.compiler')
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}

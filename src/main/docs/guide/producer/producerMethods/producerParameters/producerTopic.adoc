@@ -7,3 +7,6 @@ snippet::io.micronaut.mqtt.docs.parameters.ProductClient[tags="imports,clazz"]
 
 [.lang-python]
 NOTE: Python has no method overloading, so the method with the dynamic topic gets its own name (`send_to_topic`).
+
+[.lang-typescript]
+NOTE: In TypeScript the two methods need different names, so the one that takes the topic is named `sendToTopic`.

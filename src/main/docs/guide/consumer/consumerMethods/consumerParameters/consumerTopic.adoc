@@ -7,3 +7,6 @@ snippet::io.micronaut.mqtt.docs.parameters.ProductListener[tags="imports,clazz"]
 
 [.lang-python]
 NOTE: Python has no method overloading, so each subscriber method needs its own name (`receive_from_topic`); repeatable annotations such as `@Topic` are stacked as decorators.
+
+[.lang-typescript]
+NOTE: In TypeScript the two methods need different names, so the second one is named `receiveFromTopic`.

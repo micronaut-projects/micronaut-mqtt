@@ -1,10 +1,5 @@
 A ann:mqtt.annotation.Topic[] annotation is required for a method to be a subscriber of messages from MQTT. Simply apply the annotation to the method and supply the name of the topic you would like to listen to. Multiple topics can be subscribed to by supplying multiple annotations. Each topic can have its own qos value set in the annotation.
 
-[.multi-language-text.lang-scala]
---
-NOTE: This example has no Scala version yet, because Micronaut Scala 1.0.0-M3 cannot compile a class annotated with `@MqttSubscriber`.
---
-
 snippet::io.micronaut.mqtt.docs.parameters.ProductListener[tags="imports,clazz"]
 
 <1> The topic annotation is set per method. Multiple methods may be defined with different topics in the same class.

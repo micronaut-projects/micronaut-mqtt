@@ -4,11 +4,6 @@ For methods that accept an argument of type link:{apimicronaut}messaging/Acknowl
 
 === Acknowledgement Type
 
-[.multi-language-text.lang-scala]
---
-NOTE: This example has no Scala version yet, because Micronaut Scala 1.0.0-M3 cannot compile a class annotated with `@MqttSubscriber`.
---
-
 snippet::io.micronaut.mqtt.docs.consumer.acknowledge.type.ProductListener[tags="imports,clazz"]
 
 <1> The acknowledgement argument is injected into the method

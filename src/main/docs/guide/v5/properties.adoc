@@ -26,11 +26,6 @@ IMPORTANT: If the annotation or argument name cannot be matched to a property na
 
 Any properties found in messages received can be bound to subscriber arguments through the ann:mqtt.annotation.v5,MqttProperty[] annotation.
 
-[.multi-language-text.lang-scala]
---
-NOTE: This example has no Scala version yet, because Micronaut Scala 1.0.0-M3 cannot compile a class annotated with `@MqttSubscriber`.
---
-
 snippet::io.micronaut.mqtt.docs.properties.ProductListener[tags="imports,clazz"]
 
 <1> The property will be bound from the user property `userId`.

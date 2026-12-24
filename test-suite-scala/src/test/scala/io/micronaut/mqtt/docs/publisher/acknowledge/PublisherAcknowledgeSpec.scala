@@ -1,24 +1,25 @@
 package io.micronaut.mqtt.docs.publisher.acknowledge
 
 import io.micronaut.mqtt.docs.MqttTest
-import org.junit.jupiter.api.Assertions.assertEquals
+import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.Test
 import org.reactivestreams.{Publisher, Subscriber, Subscription}
 
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.TimeUnit.SECONDS
+import scala.jdk.CollectionConverters.*
 
 class PublisherAcknowledgeSpec extends MqttTest:
 
   @Test
   def testPublisherAcknowledgement(): Unit = withApplication { context =>
-    withSubscription(context) { receive =>
-      val productClient = context.getBean(classOf[ProductClient])
-      complete(productClient.sendPublisher("publisher body".getBytes)).get(10, SECONDS)
-      productClient.sendFuture("future body".getBytes).get(10, SECONDS)
+    val productClient = context.getBean(classOf[ProductClient])
+    complete(productClient.sendPublisher("publisher body".getBytes)).get(10, SECONDS)
+    productClient.sendFuture("future body".getBytes).get(10, SECONDS)
 
-      assertEquals(Seq("publisher body", "future body"), Seq.fill(2)(receive().body))
-    }
+    val productListener = context.getBean(classOf[ProductListener])
+    await().atMost(20, SECONDS).until(() => productListener.messages.asScala.toSet == Set("publisher body", "future body"))
   }
 
   private def complete(publisher: Publisher[Void]): CompletableFuture[Void] =

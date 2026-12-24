@@ -1,21 +1,21 @@
 package io.micronaut.mqtt.docs.quickstart
 
 import io.micronaut.mqtt.docs.MqttTest
-import org.junit.jupiter.api.Assertions.assertEquals
+import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.Test
+
+import java.util.concurrent.TimeUnit.SECONDS
+import scala.jdk.CollectionConverters.*
 
 class QuickstartSpec extends MqttTest:
 
   @Test
-  def testProductClient(): Unit = withApplication { context =>
-    withSubscription(context) { receive =>
-      // tag::producer[]
-      val productClient = context.getBean(classOf[ProductClient])
-      productClient.send("quickstart".getBytes)
-      // end::producer[]
+  def testProductClientAndListener(): Unit = withApplication { context =>
+    // tag::producer[]
+    val productClient = context.getBean(classOf[ProductClient])
+    productClient.send("quickstart".getBytes)
+    // end::producer[]
 
-      val received = receive()
-      assertEquals("product", received.topic)
-      assertEquals("quickstart", received.body)
-    }
+    val productListener = context.getBean(classOf[ProductListener])
+    await().atMost(20, SECONDS).until(() => productListener.messages.asScala == Seq("quickstart"))
   }

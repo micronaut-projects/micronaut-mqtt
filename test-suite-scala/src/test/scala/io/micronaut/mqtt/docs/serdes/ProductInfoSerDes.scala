@@ -20,7 +20,7 @@ class ProductInfoSerDes(conversionService: ConversionService) // <3>
 
   @Nullable
   override def deserialize(payload: Array[Byte], argument: Argument[ProductInfo]): ProductInfo =
-    String(payload, UTF_8).split("\\|") match
+    String(payload, UTF_8).split("\\|", -1) match
       case Array(size, rawCount, rawSealed) =>
         val productInfo =
           for

@@ -3,7 +3,7 @@ package io.micronaut.mqtt.docs.serdes
 import io.micronaut.core.`type`.Argument
 import io.micronaut.mqtt.docs.MqttTest
 import io.micronaut.mqtt.serdes.MqttPayloadSerDesRegistry
-import org.junit.jupiter.api.Assertions.{assertEquals, assertSame, assertThrows, assertTrue}
+import org.junit.jupiter.api.Assertions.{assertEquals, assertNull, assertSame, assertThrows, assertTrue}
 import org.junit.jupiter.api.Test
 
 import java.nio.charset.StandardCharsets.UTF_8
@@ -54,4 +54,10 @@ class ProductInfoSerDesSpec extends MqttTest:
     val serDes = context.getBean(classOf[ProductInfoSerDes])
     for size <- List("null", "a|b") do
       assertThrows(classOf[IllegalArgumentException], () => serDes.serialize(ProductInfo(Some(size), 10L, true)))
+  }
+
+  @Test
+  def testRejectsAFourthField(): Unit = withApplication { context =>
+    val serDes = context.getBean(classOf[ProductInfoSerDes])
+    assertNull(serDes.deserialize("small|10|true|".getBytes(UTF_8), Argument.of(classOf[ProductInfo])))
   }

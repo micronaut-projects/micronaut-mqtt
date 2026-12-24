@@ -12,11 +12,11 @@ import { ProductClient } from "./ProductClient";
 @OneObject
 @MqttSubscriber
 export class QosListener {
-    readonly qos: int[] = [];
+    readonly received: string[] = [];
 
     @Topic({ value: "product", qos: 2 })
     receive(data: bytes, @Qos qos: int): void {
-        this.qos.push(qos);
+        this.received.push(`${new TextDecoder().decode(new Uint8Array(data))}: ${qos}`);
     }
 }
 
@@ -30,13 +30,13 @@ export class PublisherQosSpec {
     @Test
     async testQos(): Promise<void> {
         const { productClient, listener } = this;
-        const body = new TextEncoder().encode("message body");
+        const body = new TextEncoder();
 
-        await productClient.send(body);
-        await productClient.sendWithQos(body, 0);
-        await productClient.sendWithQos(body, 1);
+        await productClient.send(body.encode("default"));
+        await productClient.sendWithQos(body.encode("zero"), 0);
+        await productClient.sendWithQos(body.encode("one"), 1);
 
-        await eventually(() => listener.qos.length === 3);
-        Assertions.assertEquals("0,1,2", [...listener.qos].sort().join());
+        await eventually(() => listener.received.length === 3);
+        Assertions.assertEquals("default: 2,one: 1,zero: 0", [...listener.received].sort().join());
     }
 }

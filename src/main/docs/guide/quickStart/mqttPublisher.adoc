@@ -18,7 +18,7 @@ snippet::io.micronaut.mqtt.docs.quickstart.QuickstartSpec[tags="producer", inden
 [.lang-java.lang-kotlin.lang-groovy]
 NOTE: Because the `send` method returns `void` this means the method will publish the message and block until the broker acknowledges the message.
 
-[.lang-scala]
+[.multi-language-text.lang-scala]
 NOTE: Because the `send` method returns `Unit` this means the method will publish the message and block until the broker acknowledges the message.
 
 [.lang-python]

@@ -14,7 +14,7 @@ NOTE: Python has no method overloading, so the method with the per-execution pro
 [.lang-java.lang-kotlin.lang-groovy]
 For method arguments, if the value is not supplied to the annotation, the argument name will be used as the property name. For example, `@MqttProperty String userId` would result in the property `userId` being set on the properties object before publishing.
 
-[.lang-scala]
+[.multi-language-text.lang-scala]
 For method arguments, if the value is not supplied to the annotation, the argument name will be used as the property name. For example, `@MqttProperty userId: String` would result in the property `userId` being set on the properties object before publishing.
 
 [.lang-python]
@@ -25,6 +25,11 @@ IMPORTANT: If the annotation or argument name cannot be matched to a property na
 === Subscribers
 
 Any properties found in messages received can be bound to subscriber arguments through the ann:mqtt.annotation.v5,MqttProperty[] annotation.
+
+[.multi-language-text.lang-scala]
+--
+NOTE: This example has no Scala version yet, because Micronaut Scala 1.0.0-M3 cannot compile a class annotated with `@MqttSubscriber`.
+--
 
 snippet::io.micronaut.mqtt.docs.properties.ProductListener[tags="imports,clazz"]
 

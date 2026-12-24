@@ -40,6 +40,11 @@ NOTE: In Python `getAnnotationType` returns the generated annotation type (a `ja
 
 The annotation can now be used on the argument in a subscriber method.
 
+[.multi-language-text.lang-scala]
+--
+NOTE: This example has no Scala version yet, because Micronaut Scala 1.0.0-M3 cannot compile a class annotated with `@MqttSubscriber`.
+--
+
 snippet::io.micronaut.mqtt.docs.custom.annotation.ProductListener[tags="imports,clazz"]
 
 And in a publisher method.

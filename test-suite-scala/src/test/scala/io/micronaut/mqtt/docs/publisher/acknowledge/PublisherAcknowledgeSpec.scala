@@ -7,7 +7,6 @@ import org.reactivestreams.{Publisher, Subscriber, Subscription}
 
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit.SECONDS
-import java.util.concurrent.TimeUnit.SECONDS
 import scala.jdk.CollectionConverters.*
 
 class PublisherAcknowledgeSpec extends MqttTest:

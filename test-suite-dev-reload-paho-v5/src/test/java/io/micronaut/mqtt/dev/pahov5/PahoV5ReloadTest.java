@@ -21,6 +21,7 @@ import io.micronaut.context.reload.ClassChangeEvent;
 import io.micronaut.context.reload.ReloadStrategy;
 import io.micronaut.dev.tck.ReloadHarness;
 import io.micronaut.dev.tck.ReloadTck;
+import io.micronaut.mqtt.v5.intercept.MqttSubscriberAdvice;
 import org.eclipse.paho.mqttv5.client.MqttAsyncClient;
 import org.eclipse.paho.mqttv5.client.MqttClient;
 import org.eclipse.paho.mqttv5.client.persist.MemoryPersistence;
@@ -154,6 +155,26 @@ class PahoV5ReloadTest {
             first = null;
             second = null;
             ReloadTck.assertRetiredGenerationsCollected(harness);
+        } finally {
+            publisher.disconnect();
+            publisher.close();
+        }
+    }
+
+    @Test
+    void unsubscribingNoTopicsKeepsTheClientConnected() throws Exception {
+        MqttClient publisher = publisher();
+        try (ReloadHarness harness = ReloadHarness.inDirectory(project)) {
+            configure(harness);
+            harness.source("example.Subscriber", SUBSCRIBER.formatted(TOPIC, "first"));
+            harness.start();
+            awaitSubscribed(harness, publisher, "first");
+
+            // an advice whose last subscriber was removed has no topics as a reload destroys it
+            harness.context().getBean(MqttSubscriberAdvice.class).unsubscribe(Set.of());
+
+            assertDeliveredOnce(harness, publisher, "first");
+            assertTrue(harness.context().getBean(MqttAsyncClient.class).isConnected());
         } finally {
             publisher.disconnect();
             publisher.close();

@@ -45,6 +45,12 @@ import java.util.function.Consumer;
 public class MqttSubscriberAdvice extends AbstractMqttSubscriberAdvice<MqttMessage> {
 
     private static final Logger LOG = LoggerFactory.getLogger(MqttSubscriberAdvice.class);
+
+    /**
+     * How long to wait for the broker to acknowledge an unsubscription.
+     */
+    private static final long UNSUBSCRIBE_TIMEOUT_MILLIS = 10_000;
+
     private final MqttAsyncClient mqttAsyncClient;
 
     public MqttSubscriberAdvice(BeanContext beanContext,
@@ -73,9 +79,13 @@ public class MqttSubscriberAdvice extends AbstractMqttSubscriberAdvice<MqttMessa
 
     @Override
     public void unsubscribe(Set<String> topics) {
+        if (topics.isEmpty()) {
+            // MQTT forbids an UNSUBSCRIBE without a topic filter: the broker closes the connection on one
+            return;
+        }
         try {
             IMqttToken token = mqttAsyncClient.unsubscribe(topics.toArray(new String[]{}));
-            token.waitForCompletion();
+            token.waitForCompletion(UNSUBSCRIBE_TIMEOUT_MILLIS);
         } catch (MqttException e) {
             if (LOG.isWarnEnabled()) {
                 LOG.warn("Failed to unsubscribe from the subscribed topics", e);

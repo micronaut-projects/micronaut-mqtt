@@ -3,10 +3,6 @@ plugins {
     id("io.micronaut.library")
 }
 
-repositories {
-    mavenCentral()
-}
-
 configurations.all {
     resolutionStrategy.preferProjectModules()
 }

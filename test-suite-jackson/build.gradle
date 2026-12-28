@@ -4,10 +4,6 @@ plugins {
     id("io.micronaut.build.internal.mqtt-tests")
 }
 
-repositories {
-    mavenCentral()
-}
-
 dependencies {
     annotationProcessor(mn.micronaut.inject.java)
 

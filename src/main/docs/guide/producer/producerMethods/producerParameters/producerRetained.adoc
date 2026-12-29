@@ -7,3 +7,6 @@ snippet::io.micronaut.mqtt.docs.publisher.retained.ProductClient[tags="imports,c
 
 [.lang-python]
 NOTE: Python has no method overloading, so the method with the dynamic retained flag gets its own name (`send_retained`).
+
+[.lang-typescript]
+NOTE: In TypeScript the two methods need different names, so the one that takes the retained flag is named `sendRetained`.

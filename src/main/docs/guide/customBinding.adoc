@@ -27,6 +27,9 @@ snippet::io.micronaut.mqtt.docs.custom.annotation.Correlation[tags="imports,claz
 [.lang-python]
 NOTE: In Python a custom annotation is a function returning a decorator, meta-annotated like the Java annotation type.
 
+[.lang-typescript]
+NOTE: In TypeScript a custom annotation is made with `annotation(...)` from a class that carries the meta-annotations of the Java annotation type.
+
 snippet::io.micronaut.mqtt.docs.custom.annotation.CorrelationAnnotationBinder[tags="imports,clazz"]
 
 <1> The class is made a bean by annotating with `@Singleton`.

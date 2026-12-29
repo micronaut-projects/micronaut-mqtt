@@ -7,3 +7,6 @@ snippet::io.micronaut.mqtt.docs.quickstart.ProductListener[tags="imports,clazz"]
 <1> The ann:mqtt.annotation.MqttSubscriber[] is used to designate the bean as a message listener.
 <2> The ann:mqtt.annotation.Topic[] annotation is used to indicate which topic to subscribe to.
 <3> The `receive` method accepts a single parameter which is the payload of the message.
+
+[.lang-typescript]
+NOTE: Each event loop has its own instance of a bean, and any of them can receive a message. A listener that keeps what it receives in a field needs `@OneObject`, as here. A listener that keeps no state does not.

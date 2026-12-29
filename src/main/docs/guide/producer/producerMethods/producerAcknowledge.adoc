@@ -1,13 +1,26 @@
 MQTT supports publisher acknowledgements that behave different based on the qos of the message being sent. The broker will acknowledge the message and then that will cause the publishing method to complete. For publishers that return `void`, that means the method will block the current thread until the acknowledgement is received. For futures and reactive types, they will complete after the acknowledgement is received.
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 Since the publisher is cold, the message will not actually be published until the stream is subscribed to.
+
+[.lang-typescript]
+An event loop must not block, so return a `Promise` or an `AsyncIterable`, not `void`.
 
 For example:
 
 snippet::io.micronaut.mqtt.docs.publisher.acknowledge.ProductClient[tags="imports,clazz"]
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
+--
 <1> A `Publisher` can be returned to be able to know when the message was acknowledged. Any other reactive type can be used given the appropriate dependencies are in place.
 <2> Java futures can also be used
+--
+
+[.lang-typescript]
+--
+<1> An `AsyncIterable` is the reactive type of TypeScript. The message is published when it is read with `for await`, which ends without a value once the broker has acknowledged the message
+<2> A `Promise` can also be returned. The message is published at once, and `await` waits for the acknowledgement
+--
 
 [.lang-python]
 NOTE: In Python the return type hints `Publisher[None]` and `CompletableFuture[None]` map to `Publisher<Void>` and `CompletableFuture<Void>`.

@@ -13,10 +13,13 @@ snippet::io.micronaut.mqtt.docs.quickstart.ProductClient[tags="imports,clazz"]
 
 At compile time Micronaut will produce an implementation of the above interface. You can retrieve an instance of `ProductClient` either by looking up the bean from the link:{apimicronaut}context/ApplicationContext.html[ApplicationContext] or by injecting the bean with `@Inject`:
 
-snippet::io.micronaut.mqtt.docs.quickstart.QuickstartSpec[tags="producer"]
+snippet::io.micronaut.mqtt.docs.quickstart.QuickstartSpec[tags="producer", indent=0]
 
-[.lang-java.lang-kotlin.lang-groovy]
+[.multi-language-text.lang-java.lang-kotlin.lang-groovy]
 NOTE: Because the `send` method returns `void` this means the method will publish the message and block until the broker acknowledges the message.
 
-[.lang-python]
+[.multi-language-text.lang-scala]
+NOTE: Because the `send` method returns `Unit` this means the method will publish the message and block until the broker acknowledges the message.
+
+[.multi-language-text.lang-python]
 NOTE: Because the `send` method returns `None` this means the method will publish the message and block until the broker acknowledges the message.

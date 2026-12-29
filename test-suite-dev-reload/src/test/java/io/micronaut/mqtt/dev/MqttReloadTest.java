@@ -20,11 +20,13 @@ import com.hivemq.client.mqtt.mqtt3.Mqtt3AsyncClient;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5AsyncClient;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5BlockingClient;
 import io.micronaut.context.ApplicationContext;
+import io.micronaut.context.DefaultBeanDefinitionsProvider;
 import io.micronaut.context.reload.ClassChange;
 import io.micronaut.context.reload.ClassChangeEvent;
 import io.micronaut.context.reload.ReloadStrategy;
 import io.micronaut.dev.tck.ReloadHarness;
 import io.micronaut.dev.tck.ReloadTck;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -80,6 +82,18 @@ class MqttReloadTest {
 
     @TempDir
     Path project;
+
+    /**
+     * Initializes the bean definitions of the libraries before any application is on the stack. A definition compiled
+     * before Micronaut Core 5.3.0 whose optional dependency is absent, such as one of Micronaut Validation, keeps the
+     * failure for as long as its class lives, and the backtrace of the failure keeps the classes on the stack: the
+     * first generation, when its main is what initializes the definition. To remove with a Micronaut Core that has
+     * https://github.com/micronaut-projects/micronaut-core/pull/14875.
+     */
+    @BeforeAll
+    static void initializeTheDefinitionsOfTheLibraries() {
+        new DefaultBeanDefinitionsProvider().provide(MqttReloadTest.class.getClassLoader());
+    }
 
     @Test
     void anInPlaceChangeResubscribesAndARestartKeepsTheClientAndLeavesTheRetiredGenerationCollectable() throws Exception {

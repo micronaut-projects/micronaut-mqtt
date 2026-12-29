@@ -3,7 +3,7 @@ plugins {
 }
 
 dependencies {
-    implementation("org.graalvm.buildtools.native:org.graalvm.buildtools.native.gradle.plugin:1.1.21")
+    implementation(libs.graalvm.native.gradle.plugin)
     implementation(providers.gradleProperty("micronaut-build-version").map { "io.micronaut.build.internal:micronaut-kotlin-build-plugins:${it}" }.get())
     implementation (libs.micronaut.gradle.plugin)
 }

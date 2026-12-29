@@ -1,15 +1,16 @@
 [versions]
 micronaut = "5.3.3"
-micronaut-gradle-plugin = "5.0.2"
+graalvm-native-gradle-plugin = "1.1.21"
+micronaut-gradle-plugin = "5.1.0"
 managed-mqttv3 = "1.2.5"
 managed-mqttv5 = "1.2.5"
-managed-hivemq-client = "1.4.0"
+managed-hivemq-client = "1.4.2"
 
-awaitility = "4.3.0"
-bcpkix-jdk18on = "1.86"
+awaitility = "4.4.1"
+bcpkix-jdk18on = "1.87"
 
 micronaut-reactor = "4.3.0"
-micronaut-serde = "3.2.4"
+micronaut-serde = "3.2.6"
 
 micronaut-validation = "5.2.1"
 
@@ -29,4 +30,5 @@ bcpkix-jdk18on = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bc
 testcontainers = { module = "org.testcontainers:testcontainers" }
 testcontainers-hivemq = { module = "org.testcontainers:testcontainers-hivemq" }
 
+graalvm-native-gradle-plugin = { module = "org.graalvm.buildtools.native:org.graalvm.buildtools.native.gradle.plugin", version.ref = "graalvm-native-gradle-plugin" }
 micronaut-gradle-plugin = { module = "io.micronaut.gradle:micronaut-gradle-plugin", version.ref="micronaut-gradle-plugin" }

@@ -35,14 +35,18 @@ import io.micronaut.mqtt.bind.MqttBinderRegistry;
 import io.micronaut.mqtt.bind.MqttBindingContext;
 import io.micronaut.mqtt.exception.MqttSubscriberException;
 import io.micronaut.mqtt.exception.MqttSubscriberExceptionHandler;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
@@ -62,6 +66,14 @@ public abstract class AbstractMqttSubscriberAdvice<M> implements ExecutableMetho
     private final MqttBinderRegistry binderRegistry;
     private final MqttSubscriberExceptionHandler exceptionHandler;
     private final Set<String> topics = new HashSet<>();
+    /**
+     * The definitions of the subscribers given to this advice, which the development reloader matches against a
+     * class changed in place, a prototype subscriber included. Null, and never filled, unless the reloader, which
+     * exists only in development mode, asked for them as the advice was created. Filled as the methods are processed,
+     * never on the path of a message. The set, a concurrent one, is assigned as the advice is created, before the
+     * context publishes it, which makes the assignment visible to every thread that later gets the advice.
+     */
+    private @Nullable Set<BeanDefinition<?>> processedDefinitions;
 
     public AbstractMqttSubscriberAdvice(BeanContext beanContext,
                                         MqttBinderRegistry binderRegistry,
@@ -77,6 +89,10 @@ public abstract class AbstractMqttSubscriberAdvice<M> implements ExecutableMetho
             List<AnnotationValue<Topic>> topicAnnotations = method.getAnnotationValuesByType(Topic.class);
             if (!topicAnnotations.isEmpty()) {
 
+                Set<BeanDefinition<?>> tracked = processedDefinitions;
+                if (tracked != null) {
+                    tracked.add(beanDefinition);
+                }
                 Object bean = beanContext.getBean(beanDefinition);
 
                 try {
@@ -126,6 +142,25 @@ public abstract class AbstractMqttSubscriberAdvice<M> implements ExecutableMetho
     @Override
     public void close() throws Exception {
         unsubscribe(topics);
+    }
+
+    /**
+     * Records from now on the definitions of the subscribers given to this advice. The development reloader calls it as
+     * the advice is created, before the context gives it its methods.
+     */
+    void trackProcessedDefinitions() {
+        if (processedDefinitions == null) {
+            processedDefinitions = ConcurrentHashMap.newKeySet();
+        }
+    }
+
+    /**
+     * @return The definitions of the subscribers given to this advice since {@link #trackProcessedDefinitions()}, none
+     * when they are not tracked
+     */
+    Collection<BeanDefinition<?>> processedDefinitions() {
+        Set<BeanDefinition<?>> tracked = processedDefinitions;
+        return tracked == null ? Set.of() : Collections.unmodifiableSet(tracked);
     }
 
     private void handleException(Exception e, Object bean, ExecutableMethod<?, ?> method) {

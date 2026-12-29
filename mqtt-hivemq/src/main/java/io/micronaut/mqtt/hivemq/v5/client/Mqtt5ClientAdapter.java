@@ -21,6 +21,8 @@ import com.hivemq.client.mqtt.mqtt5.Mqtt5AsyncClient;
 import com.hivemq.client.mqtt.mqtt5.message.subscribe.Mqtt5Subscribe;
 import com.hivemq.client.mqtt.mqtt5.message.subscribe.Mqtt5Subscription;
 import com.hivemq.client.mqtt.mqtt5.message.unsubscribe.Mqtt5Unsubscribe;
+import com.hivemq.client.mqtt.mqtt5.message.unsubscribe.unsuback.Mqtt5UnsubAck;
+import com.hivemq.client.mqtt.mqtt5.message.unsubscribe.unsuback.Mqtt5UnsubAckReasonCode;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.mqtt.bind.MqttBindingContext;
 import io.micronaut.mqtt.exception.MqttSubscriberException;
@@ -38,6 +40,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
 /**
@@ -53,6 +59,11 @@ import java.util.function.Consumer;
 public class Mqtt5ClientAdapter implements MqttClientAdapter {
 
     private static final Logger LOG = LoggerFactory.getLogger(Mqtt5ClientAdapter.class);
+
+    /**
+     * How long to wait for the broker to acknowledge an unsubscription.
+     */
+    private static final long UNSUBSCRIBE_TIMEOUT_SECONDS = 10;
 
     private final Mqtt5AsyncClient client;
     private final Mqtt5ClientConfiguration configurationProperties;
@@ -121,12 +132,41 @@ public class Mqtt5ClientAdapter implements MqttClientAdapter {
 
     @Override
     public void unsubscribe(Set<String> topics) {
+        if (topics.isEmpty()) {
+            return;
+        }
         final Mqtt5Unsubscribe mqtt5Unsubscribe = Mqtt5Unsubscribe.builder()
             .addTopicFilters(
                 topics.stream().map(MqttTopicFilter::of)
             ).build();
 
-        client.unsubscribe(mqtt5Unsubscribe);
+        awaitUnsubscribe(client.unsubscribe(mqtt5Unsubscribe), topics);
+    }
+
+    /**
+     * Waits until the broker acknowledges the removal of the subscriptions, so that a caller that reuses the client,
+     * as development mode does across a reload, knows they are gone, or learns that they may not be. The broker can
+     * refuse to remove some of the topic filters only, which it reports with an error reason code for each of them in
+     * an acknowledgement that completes normally.
+     *
+     * @param unsubscribed The future of the acknowledgement
+     * @param topics The topics, for the message
+     */
+    private static void awaitUnsubscribe(CompletableFuture<Mqtt5UnsubAck> unsubscribed, Set<String> topics) {
+        Mqtt5UnsubAck acknowledgement;
+        try {
+            acknowledgement = unsubscribed.get(UNSUBSCRIBE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new MqttSubscriberException(String.format("Interrupted while unsubscribing from the topics: %s", topics), e);
+        } catch (ExecutionException e) {
+            throw new MqttSubscriberException(String.format("Failed to unsubscribe from the topics: %s", topics), e.getCause());
+        } catch (TimeoutException e) {
+            throw new MqttSubscriberException(String.format("Timed out unsubscribing from the topics: %s", topics), e);
+        }
+        if (acknowledgement != null && acknowledgement.getReasonCodes().stream().anyMatch(Mqtt5UnsubAckReasonCode::isError)) {
+            throw new MqttSubscriberException(String.format("The broker did not remove all of the topics %s: %s", topics, acknowledgement.getReasonCodes()));
+        }
     }
 
     @Override

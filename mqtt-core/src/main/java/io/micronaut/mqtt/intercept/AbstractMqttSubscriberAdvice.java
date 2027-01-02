@@ -43,7 +43,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * An {@link ExecutableMethodProcessor} that will process all beans annotated
@@ -101,17 +105,31 @@ public abstract class AbstractMqttSubscriberAdvice<M> implements ExecutableMetho
                             LOG.trace("Subscribing to {} with Qos {}", topicValues[i], qosValues[i]);
                         }
                     }
-                    subscribe(topicValues, qosValues, (context) -> {
+                    Function<MqttBindingContext<M>, CompletionStage<?>> callback = context -> {
                         if (LOG.isTraceEnabled()) {
                             LOG.trace("Received the following message from {}", context.getTopic());
                             LOG.trace("Qos = {}, MessageId = {}, Payload = {}", context.getQos(), context.getId(), new String(context.getPayload()));
                         }
                         try {
                             Object result = bind((Executable<Object, Object>) method, arguments, binders, context).invoke(bean);
+                            if (result instanceof CompletionStage<?> stage) {
+                                return stage.handle((value, failure) -> {
+                                    if (failure != null) {
+                                        handleFailure(failure, bean, method);
+                                    }
+                                    return null;
+                                });
+                            }
                         } catch (Exception e) {
                             handleException(e, bean, method);
                         }
-                    });
+                        return CompletableFuture.completedStage(null);
+                    };
+                    if (method.getReturnType().isAsync()) {
+                        subscribeAsync(topicValues, qosValues, callback);
+                    } else {
+                        subscribe(topicValues, qosValues, callback::apply);
+                    }
                 } catch (Exception e) {
                     handleException(e, bean, method);
                 }
@@ -121,11 +139,31 @@ public abstract class AbstractMqttSubscriberAdvice<M> implements ExecutableMetho
 
     public abstract void subscribe(String[] topics, int[] qos, Consumer<MqttBindingContext<M>> callback);
 
+    /**
+     * Subscribes a method that returns a {@link CompletionStage}. An implementation whose client can acknowledge a
+     * message after the callback returned should do so once the stage of the callback is complete. By default, the stage
+     * is not waited for, so the client acknowledges the message when the method returns.
+     *
+     * @param topics   The topics to subscribe to
+     * @param qos      The QoS of each topic
+     * @param callback Handles a message, and returns a stage that completes once the method and, if it failed, the
+     *                 exception handler are done
+     * @since 4.3.0
+     */
+    protected void subscribeAsync(String[] topics, int[] qos, Function<MqttBindingContext<M>, CompletionStage<?>> callback) {
+        subscribe(topics, qos, callback::apply);
+    }
+
     public abstract void unsubscribe(Set<String> topics);
 
     @Override
     public void close() throws Exception {
         unsubscribe(topics);
+    }
+
+    private void handleFailure(Throwable failure, Object bean, ExecutableMethod<?, ?> method) {
+        Throwable cause = failure instanceof CompletionException && failure.getCause() != null ? failure.getCause() : failure;
+        handleException(cause instanceof Exception e ? e : new CompletionException(cause), bean, method);
     }
 
     private void handleException(Exception e, Object bean, ExecutableMethod<?, ?> method) {

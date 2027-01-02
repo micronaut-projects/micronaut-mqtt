@@ -18,6 +18,7 @@ package io.micronaut.mqtt.hivemq.v5.client;
 import com.hivemq.client.mqtt.datatypes.MqttQos;
 import com.hivemq.client.mqtt.datatypes.MqttTopicFilter;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5AsyncClient;
+import com.hivemq.client.mqtt.mqtt5.message.publish.Mqtt5Publish;
 import com.hivemq.client.mqtt.mqtt5.message.subscribe.Mqtt5Subscribe;
 import com.hivemq.client.mqtt.mqtt5.message.subscribe.Mqtt5Subscription;
 import com.hivemq.client.mqtt.mqtt5.message.unsubscribe.Mqtt5Unsubscribe;
@@ -38,7 +39,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletionStage;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Adapter class for MQTT 3 HiveMQ async client.
@@ -64,6 +68,24 @@ public class Mqtt5ClientAdapter implements MqttClientAdapter {
 
     @Override
     public void subscribe(String[] topics, int[] qos, Consumer<MqttBindingContext<MqttMessage>> callback) {
+        final boolean manualAcks = configurationProperties.getManualAcks();
+        subscribe(topics, qos, manualAcks, (context, publish) -> callback.accept(context));
+    }
+
+    @Override
+    public void subscribeAsync(String[] topics, int[] qos, Function<MqttBindingContext<MqttMessage>, CompletionStage<?>> callback) {
+        final boolean manualAcks = configurationProperties.getManualAcks();
+        // the client acknowledges a message when its callback returns, so this subscription does it instead
+        subscribe(topics, qos, true, (context, publish) -> {
+            final CompletionStage<?> stage = callback.apply(context);
+            if (!manualAcks) {
+                stage.whenComplete((result, failure) -> publish.acknowledge());
+            }
+        });
+    }
+
+    private void subscribe(final String[] topics, final int[] qos, final boolean acknowledgeExplicitly,
+                           final BiConsumer<MqttBindingContext<MqttMessage>, Mqtt5Publish> callback) {
 
         final Map<String, Integer> topicMap = getTopicMap(topics, qos);
 
@@ -109,9 +131,9 @@ public class Mqtt5ClientAdapter implements MqttClientAdapter {
                 context.setMqtt5Publish(mqtt5Publish);
 
                 context.setManualAcks(configurationProperties.getManualAcks());
-                callback.accept(context);
+                callback.accept(context, mqtt5Publish);
 
-            }, configurationProperties.getManualAcks())
+            }, acknowledgeExplicitly)
             .whenComplete((mqtt5SubAck, throwable) -> {
                 if (throwable != null) {
                     throw new MqttSubscriberException(String.format("Failed to subscribe to the topics: %s", throwable.getMessage()), throwable);

@@ -1,0 +1,17 @@
+A subscriber method can return a `CompletionStage`, such as a `CompletableFuture`. The thread that delivers messages is not blocked, so more messages can arrive while the stage is not complete. If the stage fails, its exception is passed to the <<consumerExceptions, exception handler>>, as if the method threw it.
+
+When the message is acknowledged depends on the client:
+
+|===
+| *Client* | *Acknowledged*
+
+| HiveMQ
+| Once the stage is complete, also if it failed. With MQTT 5, `mqtt.client.receive-maximum` limits how many messages are in progress. A stage that never completes keeps its message unacknowledged, so give it a timeout, for example with `CompletableFuture.orTimeout`.
+
+| Eclipse Paho
+| When the method returns, because that client can only switch to manual acknowledgement for all subscriptions. To acknowledge a message later, set `mqtt.client.manual-acks` and call `ack` on an <<consumerAcknowledge, Acknowledgement>> argument once the work is done.
+|===
+
+If `mqtt.client.manual-acks` is set, messages are only acknowledged by the `Acknowledgement` argument, with either client.
+
+Other return types, such as a Reactive Streams `Publisher`, are ignored, and a publisher is not subscribed to.

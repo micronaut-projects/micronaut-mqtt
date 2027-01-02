@@ -18,6 +18,7 @@ package io.micronaut.mqtt.hivemq.v3.client;
 import com.hivemq.client.mqtt.datatypes.MqttQos;
 import com.hivemq.client.mqtt.datatypes.MqttTopicFilter;
 import com.hivemq.client.mqtt.mqtt3.Mqtt3AsyncClient;
+import com.hivemq.client.mqtt.mqtt3.message.publish.Mqtt3Publish;
 import com.hivemq.client.mqtt.mqtt3.message.subscribe.Mqtt3Subscribe;
 import com.hivemq.client.mqtt.mqtt3.message.subscribe.Mqtt3Subscription;
 import com.hivemq.client.mqtt.mqtt3.message.unsubscribe.Mqtt3Unsubscribe;
@@ -36,7 +37,10 @@ import org.slf4j.LoggerFactory;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletionStage;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Adapter class for MQTT 3 HiveMQ async client.
@@ -62,6 +66,24 @@ public final class Mqtt3ClientAdapter implements MqttClientAdapter {
 
     @Override
     public void subscribe(final String[] topics, final int[] qos, final Consumer<MqttBindingContext<MqttMessage>> callback) {
+        final boolean manualAcks = configurationProperties.getManualAcks();
+        subscribe(topics, qos, manualAcks, (context, publish) -> callback.accept(context));
+    }
+
+    @Override
+    public void subscribeAsync(final String[] topics, final int[] qos, final Function<MqttBindingContext<MqttMessage>, CompletionStage<?>> callback) {
+        final boolean manualAcks = configurationProperties.getManualAcks();
+        // the client acknowledges a message when its callback returns, so this subscription does it instead
+        subscribe(topics, qos, true, (context, publish) -> {
+            final CompletionStage<?> stage = callback.apply(context);
+            if (!manualAcks) {
+                stage.whenComplete((result, failure) -> publish.acknowledge());
+            }
+        });
+    }
+
+    private void subscribe(final String[] topics, final int[] qos, final boolean acknowledgeExplicitly,
+                           final BiConsumer<MqttBindingContext<MqttMessage>, Mqtt3Publish> callback) {
 
         final Map<String, Integer> topicMap = getTopicMap(topics, qos);
 
@@ -84,9 +106,9 @@ public final class Mqtt3ClientAdapter implements MqttClientAdapter {
                 context.setMqtt3Publish(mqtt3Publish);
 
                 context.setManualAcks(configurationProperties.getManualAcks());
-                callback.accept(context);
+                callback.accept(context, mqtt3Publish);
 
-            }, configurationProperties.getManualAcks())
+            }, acknowledgeExplicitly)
             .whenComplete((mqtt3SubAck, throwable) -> {
                 if (throwable != null) {
                     throw new MqttSubscriberException(String.format("Failed to subscribe to the topics: %s", throwable.getMessage()), throwable);

@@ -32,4 +32,7 @@ public interface AsyncSubscriberClient {
 
     @Topic(value = "test/async/pending", qos = 0)
     void pendingAtMostOnce(String body);
+
+    @Topic(value = "test/async/manual", qos = 1)
+    void manual(String body);
 }

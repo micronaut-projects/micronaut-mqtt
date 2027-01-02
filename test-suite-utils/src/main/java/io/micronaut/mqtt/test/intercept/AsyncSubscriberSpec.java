@@ -19,6 +19,7 @@ import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.BeanProvider;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.util.StringUtils;
+import io.micronaut.messaging.Acknowledgement;
 import io.micronaut.mqtt.annotation.MqttSubscriber;
 import io.micronaut.mqtt.annotation.Topic;
 import io.micronaut.mqtt.exception.MqttSubscriberException;
@@ -66,8 +67,10 @@ public abstract class AsyncSubscriberSpec implements AbstractMQTTTest {
             IOException failure = new IOException("failed");
             subscriber.stages.get(0).completeExceptionally(failure);
 
-            assertEquals(1, subscriber.exceptions.size());
-            assertSame(failure, subscriber.exceptions.get(0).getCause());
+            await().atMost(ofSeconds(10)).untilAsserted(() -> {
+                assertEquals(1, subscriber.exceptions.size());
+                assertSame(failure, subscriber.exceptions.get(0).getCause());
+            });
             client.pending("two");
             await().atMost(ofSeconds(10)).until(() -> subscriber.stages.size() == 2);
         }
@@ -121,6 +124,19 @@ public abstract class AsyncSubscriberSpec implements AbstractMQTTTest {
         @Override
         public void handle(MqttSubscriberException exception) {
             exceptions.add(exception);
+        }
+    }
+
+    @Requires(property = "manualackstest", value = StringUtils.TRUE)
+    @MqttSubscriber
+    public static class ManualAckSubscriber {
+
+        public final List<Acknowledgement> acknowledgements = new CopyOnWriteArrayList<>();
+
+        @Topic(value = "test/async/manual", qos = 1)
+        public CompletionStage<Void> receive(String body, Acknowledgement acknowledgement) {
+            acknowledgements.add(acknowledgement);
+            return CompletableFuture.completedStage(null);
         }
     }
 }

@@ -37,8 +37,11 @@ public interface MqttClientAdapter {
     void subscribe(String[] topics, int[] qos, Consumer<MqttBindingContext<MqttMessage>> callback);
 
     /**
-     * Subscribes a callback that handles messages asynchronously. Unless messages are acknowledged manually, each one is
-     * acknowledged once the stage that the callback returned for it is complete.
+     * Subscribes a callback that handles messages asynchronously.
+     * <p>
+     * By default, this calls {@link #subscribe(String[], int[], Consumer)} and ignores the stage, so a message is
+     * acknowledged when the callback returns. An adapter should override this method to acknowledge each message once the
+     * stage that the callback returned for it is complete, unless messages are acknowledged manually.
      *
      * @param topics   The topics to subscribe to
      * @param qos      The QoS of each topic

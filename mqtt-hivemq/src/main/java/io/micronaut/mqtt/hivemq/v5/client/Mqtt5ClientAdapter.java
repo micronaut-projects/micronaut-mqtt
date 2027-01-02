@@ -78,7 +78,13 @@ public class Mqtt5ClientAdapter implements MqttClientAdapter {
         // the client acknowledges a message when its callback returns, so this subscription does it instead
         subscribe(topics, qos, true, (context, publish) -> {
             final CompletionStage<?> stage = callback.apply(context);
-            if (!manualAcks) {
+            if (manualAcks) {
+                return;
+            }
+            if (publish.getQos() == MqttQos.AT_MOST_ONCE) {
+                // the broker isn't told, so there is no reason to keep the message until the stage is complete
+                publish.acknowledge();
+            } else {
                 stage.whenComplete((result, failure) -> publish.acknowledge());
             }
         });

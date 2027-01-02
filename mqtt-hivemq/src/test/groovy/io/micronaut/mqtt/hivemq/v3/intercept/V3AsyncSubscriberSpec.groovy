@@ -36,6 +36,24 @@ class V3AsyncSubscriberSpec extends AsyncSubscriberSpec implements MQTT3Test {
     }
 
     @Test
+    void testStageDoesNotAcknowledgeWithManualAcks() {
+        startAsyncContext(["mqtt.client.manual-acks": true, "manualackstest": true]).withCloseable { ctx ->
+            def client = ctx.getBean(getClient())
+            def acknowledgements = ctx.getBean(ManualAckSubscriber).acknowledgements
+
+            (WINDOW + 1).times { client.manual("message $it") }
+
+            // the stage of each message is already complete
+            await().atMost(ofSeconds(10)).until { acknowledgements.size() == WINDOW }
+            await().during(ofSeconds(1)).atMost(ofSeconds(2)).until { acknowledgements.size() == WINDOW }
+
+            acknowledgements[0].ack()
+            await().atMost(ofSeconds(10)).until { acknowledgements.size() == WINDOW + 1 }
+            acknowledgements.tail()*.ack()
+        }
+    }
+
+    @Test
     void testMessageWithQosZero() {
         startAsyncContext([:]).withCloseable { ctx ->
             def client = ctx.getBean(getClient())

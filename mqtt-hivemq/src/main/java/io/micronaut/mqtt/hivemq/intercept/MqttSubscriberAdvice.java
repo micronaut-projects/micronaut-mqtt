@@ -25,7 +25,9 @@ import io.micronaut.mqtt.intercept.AbstractMqttSubscriberAdvice;
 import jakarta.inject.Singleton;
 
 import java.util.Set;
+import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * The HiveMQ implementation of {@link AbstractMqttSubscriberAdvice}.
@@ -49,6 +51,11 @@ public class MqttSubscriberAdvice extends AbstractMqttSubscriberAdvice<MqttMessa
     @Override
     public void subscribe(String[] topics, int[] qos, Consumer<MqttBindingContext<MqttMessage>> callback) {
         mqttClientAdapter.subscribe(topics, qos, callback);
+    }
+
+    @Override
+    protected void subscribeAsync(String[] topics, int[] qos, Function<MqttBindingContext<MqttMessage>, CompletionStage<?>> callback) {
+        mqttClientAdapter.subscribeAsync(topics, qos, callback);
     }
 
     @Override

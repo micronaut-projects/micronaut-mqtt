@@ -40,6 +40,7 @@ consumer:
       consumerTopic: Topic
       consumerPayload: Payload
     consumerAcknowledge: Acknowledging Messages
+    consumerAsync: Asynchronous Subscriber Methods
   consumerExceptions: Handling Subscriber Exceptions
   consumerExecutor: Subscriber Execution
 customBinding: Customizing Parameter Binding

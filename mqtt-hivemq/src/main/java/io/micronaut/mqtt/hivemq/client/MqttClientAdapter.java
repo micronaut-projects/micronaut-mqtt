@@ -20,7 +20,9 @@ import io.micronaut.mqtt.hivemq.bind.MqttMessage;
 
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -33,6 +35,22 @@ import java.util.stream.IntStream;
 public interface MqttClientAdapter {
 
     void subscribe(String[] topics, int[] qos, Consumer<MqttBindingContext<MqttMessage>> callback);
+
+    /**
+     * Subscribes a callback that handles messages asynchronously.
+     * <p>
+     * By default, this calls {@link #subscribe(String[], int[], Consumer)} and ignores the stage, so a message is
+     * acknowledged when the callback returns. An adapter should override this method to acknowledge each message once the
+     * stage that the callback returned for it is complete, unless messages are acknowledged manually.
+     *
+     * @param topics   The topics to subscribe to
+     * @param qos      The QoS of each topic
+     * @param callback Handles a message
+     * @since 4.3.0
+     */
+    default void subscribeAsync(String[] topics, int[] qos, Function<MqttBindingContext<MqttMessage>, CompletionStage<?>> callback) {
+        subscribe(topics, qos, callback::apply);
+    }
 
     default Map<String, Integer> getTopicMap(String[] topics, int[] qos) {
         return IntStream.range(0, topics.length).boxed()

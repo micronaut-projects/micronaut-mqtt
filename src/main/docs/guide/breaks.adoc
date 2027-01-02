@@ -1,5 +1,9 @@
 This section documents breaking changes for Mqtt:
 
+== 4.3.0
+
+A subscriber method that returns a `CompletionStage` now passes the exception of a failed stage to the exception handler. With the HiveMQ client, the message is acknowledged once the stage is complete, instead of when the method returns. See <<consumerAsync, Asynchronous Subscriber Methods>>.
+
 == 3.0.0
 
 The annotations for Mqtt have moved into the core module, and therefore have changed package names.

@@ -26,6 +26,7 @@ import io.micronaut.context.annotation.Requires;
 import io.micronaut.mqtt.bind.MqttBindingContext;
 import io.micronaut.mqtt.exception.MqttSubscriberException;
 import io.micronaut.mqtt.hivemq.bind.MqttMessage;
+import io.micronaut.mqtt.hivemq.client.AsyncAcknowledgement;
 import io.micronaut.mqtt.hivemq.client.MqttClientAdapter;
 import io.micronaut.mqtt.hivemq.v3.bind.MqttV3BindingContext;
 import io.micronaut.mqtt.hivemq.v3.config.Mqtt3ClientConfiguration;
@@ -76,14 +77,8 @@ public final class Mqtt3ClientAdapter implements MqttClientAdapter {
         // the client acknowledges a message when its callback returns, so this subscription does it instead
         subscribe(topics, qos, true, (context, publish) -> {
             final CompletionStage<?> stage = callback.apply(context);
-            if (manualAcks) {
-                return;
-            }
-            if (publish.getQos() == MqttQos.AT_MOST_ONCE) {
-                // the broker isn't told, so there is no reason to keep the message until the stage is complete
-                publish.acknowledge();
-            } else {
-                stage.whenComplete((result, failure) -> publish.acknowledge());
+            if (!manualAcks) {
+                AsyncAcknowledgement.acknowledge(publish.getQos(), stage, publish::acknowledge);
             }
         });
     }
